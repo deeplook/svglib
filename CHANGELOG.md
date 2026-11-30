@@ -19,6 +19,20 @@
   bounding box of the element it clips, for a shape and for a group, as in browsers.
   Its coordinates, which are fractions of the box, were read as user units, so the
   clip was a tiny shape at the origin and the element disappeared (#576).
+- The `x` and `y` of the `viewBox` of a nested `<svg>` are now the corner of its
+  viewport, as in browsers. They were ignored, so a nested `<svg viewBox="10 10 30 30">`
+  drew its content shifted by that amount (#581).
+- The content of a nested `<svg>` that is outside of its viewport is no longer drawn,
+  as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
+  rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
+  was not cut to its viewport (#582).
+- A `<use>` of a `<symbol>` with a `viewBox` now scales the symbol to its `width` and
+  `height`, which are 100% of the viewport by default, with the `x` and `y` of the
+  `viewBox` and its `preserveAspectRatio`, as in browsers. The `viewBox` was ignored,
+  so the symbol was drawn at its own size and an icon sprite was not scaled (#583).
+- A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
+  It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
+  Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).
 
 ## 2.5.0 (2026-11-27)
 
