@@ -30,6 +30,10 @@
 - A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
   It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
   Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).
+- A command that follows `z` in a path, other than `m` or `M`, now starts at the
+  start of the closed subpath, as in browsers. Relative coordinates, and the missing
+  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
+  rest of the path was drawn in the wrong place.
 
 ## 2.5.0 (2026-11-27)
 
