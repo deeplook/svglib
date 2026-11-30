@@ -23,6 +23,10 @@
   as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
   rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
   was not cut to its viewport (#582).
+- A `<use>` of a `<symbol>` with a `viewBox` now scales the symbol to its `width` and
+  `height`, which are 100% of the viewport by default, with the `x` and `y` of the
+  `viewBox` and its `preserveAspectRatio`, as in browsers. The `viewBox` was ignored,
+  so the symbol was drawn at its own size and an icon sprite was not scaled (#583).
 
 ## 2.5.0 (2026-11-27)
 
