@@ -1466,10 +1466,12 @@ class LinearGradientShape(DirectDraw):
         positions: list[float],
         extend: bool = True,
         transform: Optional[tuple[float, ...]] = None,
+        alpha: float = 1.0,
     ) -> None:
         """Store the clip shape, gradient axis, colours and stop positions.
 
         The axis is in the space that ``transform``, if any, maps to the user space.
+        The gradient is painted with the opacity ``alpha``.
         """
         self._clip_shape = clip_shape
         self._x0, self._y0 = x0, y0
@@ -1478,6 +1480,7 @@ class LinearGradientShape(DirectDraw):
         self._positions = positions
         self._extend = extend
         self._transform = transform
+        self._alpha = alpha
 
     def drawDirectly(self, renderer: Any) -> None:
         """Paint the linear gradient into the clipped region on the PDF canvas."""
@@ -1487,6 +1490,7 @@ class LinearGradientShape(DirectDraw):
             canvas.clipPath(pdfPath, fill=1, stroke=0)
             if self._transform:
                 canvas.transform(*self._transform)
+            canvas.setFillAlpha(self._alpha)
             canvas.linearGradient(
                 self._x0,
                 self._y0,
@@ -1516,11 +1520,12 @@ class RadialGradientShape(DirectDraw):
         positions: list[float],
         extend: bool = True,
         transform: Optional[tuple[float, ...]] = None,
+        alpha: float = 1.0,
     ) -> None:
         """Store the clip shape, centre, radius, colours and stop positions.
 
         The centre is in the space that ``transform``, if any, maps to the user
-        space.
+        space. The gradient is painted with the opacity ``alpha``.
         """
         self._clip_shape = clip_shape
         self._cx, self._cy, self._r = cx, cy, r
@@ -1528,6 +1533,7 @@ class RadialGradientShape(DirectDraw):
         self._positions = positions
         self._extend = extend
         self._transform = transform
+        self._alpha = alpha
 
     def drawDirectly(self, renderer: Any) -> None:
         """Paint the radial gradient into the clipped region on the PDF canvas."""
@@ -1537,6 +1543,7 @@ class RadialGradientShape(DirectDraw):
             canvas.clipPath(pdfPath, fill=1, stroke=0)
             if self._transform:
                 canvas.transform(*self._transform)
+            canvas.setFillAlpha(self._alpha)
             canvas.radialGradient(
                 self._cx,
                 self._cy,
@@ -1956,6 +1963,9 @@ class SvgRenderer:
         if not stops:
             return item
 
+        # The fill-opacity and the opacity of the shape
+        alpha = getattr(clip_shape, "fillOpacity", None)
+        alpha = 1.0 if alpha is None else alpha
         positions = [s[0] for s in stops]
         rl_colors = [s[1] for s in stops]
         spread = grad_def.get("spreadMethod", "pad").strip()
@@ -2075,7 +2085,15 @@ class SvgRenderer:
                             y1 + last * dy,
                         )
             grad_shape: DirectDraw = LinearGradientShape(
-                clip_shape, x1, y1, x2, y2, rl_colors, positions, transform=matrix
+                clip_shape,
+                x1,
+                y1,
+                x2,
+                y2,
+                rl_colors,
+                positions,
+                transform=matrix,
+                alpha=alpha,
             )
         else:
             cx = grad_def.get("cx", 0.5)
@@ -2096,7 +2114,14 @@ class SvgRenderer:
                     repeat_stops(0, last)
                     r *= last
             grad_shape = RadialGradientShape(
-                clip_shape, cx, cy, r, rl_colors, positions, transform=matrix
+                clip_shape,
+                cx,
+                cy,
+                r,
+                rl_colors,
+                positions,
+                transform=matrix,
+                alpha=alpha,
             )
 
         group = Group()
@@ -2574,8 +2599,56 @@ class SvgRenderer:
 
                 x_scale = y_scale = uniform_scale
             group.scale(x_scale, y_scale * (-1 if outermost else 1))
+            if not outermost and (view_box.x or view_box.y):
+                # The corner of the viewBox is the corner of the viewport (the
+                # outermost <svg> is moved by render())
+                group.translate(-view_box.x, -view_box.y)
+
+            if (
+                not outermost
+                and group.contents
+                and self._clips_overflow(node)
+                and self._overflows(group.getBounds(), (x or 0, y or 0, width, height))
+            ):
+                # What is outside of the viewport is not drawn, as in browsers; a
+                # drawing that fits in it is left as it is
+                viewport = ClippingPath()
+                viewport.moveTo(x or 0, y or 0)
+                viewport.lineTo((x or 0) + width, y or 0)
+                viewport.lineTo((x or 0) + width, (y or 0) + height)
+                viewport.lineTo(x or 0, (y or 0) + height)
+                viewport.closePath()
+                clipped = Group()
+                clipped.add(viewport)
+                clipped.add(group)
+                return clipped
 
         return group
+
+    @staticmethod
+    def _overflows(
+        bounds: tuple[float, float, float, float],
+        viewport: tuple[float, float, float, float],
+    ) -> bool:
+        """Tell whether bounds (x0, y0, x1, y1) go out of a viewport (x, y, w, h)."""
+        x0, y0, x1, y1 = bounds
+        x, y, width, height = viewport
+        tolerance = 1e-6
+        return (
+            x0 < x - tolerance
+            or y0 < y - tolerance
+            or x1 > x + width + tolerance
+            or y1 > y + height + tolerance
+        )
+
+    def _clips_overflow(self, node: NodeTracker) -> bool:
+        """Tell whether the content of a nested <svg> is clipped to its viewport.
+
+        It is, unless the overflow property is visible or auto. It is not inherited.
+        """
+        self.attrConverter._applyStyleRules(node)
+        overflow = node.getAttribute("overflow").replace("!important", "").strip()
+        return overflow.lower() not in ("visible", "auto")
 
     def renderG(self, node: NodeTracker, clipping: Optional[Any] = None) -> Any:
         """Render a <g> element into a ReportLab Group.
@@ -2728,11 +2801,63 @@ class SvgRenderer:
                 # Append a copy of the referenced node as the <use> child (if not
                 # already done)
                 node.append(copy.deepcopy(item))
-            self.renderNode(list(node.iter_children())[-1], parent=group)
+            symbol = list(node.iter_children())[-1]
+            self.renderNode(symbol, parent=group)
+            if (
+                node_name(symbol) == "symbol"
+                and group.contents
+                and isinstance(group.contents[-1], Group)
+            ):
+                self._fit_symbol_to_viewport(node, symbol, group)
             self.apply_node_attr_to_group(node, group)
         finally:
             self._use_stack.pop()
         return group
+
+    def _fit_symbol_to_viewport(
+        self, use: NodeTracker, symbol: NodeTracker, group: Group
+    ) -> None:
+        """Map the viewBox of a <symbol> to the viewport that its <use> makes.
+
+        The viewport is the width and height of the <use>, which are 100% of the
+        parent viewport by default, with its corner at the x and y of the <use>.
+        The viewBox is scaled to it as preserveAspectRatio says, as for an <svg>.
+        """
+        view_box = self.get_box(symbol)
+        if not (view_box.width > 0 and view_box.height > 0):
+            return
+        width, height = self.shape_converter.convert_length_attrs(
+            use, "width", "height", defaults=(None,) * 2
+        )
+        main_box = self.attrConverter.main_box
+        if width is None:
+            width = main_box.width if main_box else view_box.width
+        if height is None:
+            height = main_box.height if main_box else view_box.height
+        x_scale = width / view_box.width
+        y_scale = height / view_box.height
+        tx = ty = 0.0
+        par = (symbol.getAttribute("preserveAspectRatio") or "xMidYMid meet").split()
+        align = par[0] if par else "xMidYMid"
+        if align != "none":
+            slice_ = len(par) > 1 and par[1] == "slice"
+            x_scale = y_scale = (max if slice_ else min)(x_scale, y_scale)
+            free_x = width - view_box.width * x_scale
+            free_y = height - view_box.height * y_scale
+            tx = (
+                0
+                if align.startswith("xMin")
+                else free_x
+                if "xMax" in align
+                else free_x / 2
+            )
+            ty = 0 if "YMin" in align else free_y if "YMax" in align else free_y / 2
+        fitted = Group()
+        fitted.add(group.contents.pop())
+        fitted.translate(tx, ty)
+        fitted.scale(x_scale, y_scale)
+        fitted.translate(-view_box.x, -view_box.y)
+        group.add(fitted)
         return None
 
 
@@ -3461,9 +3586,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         isinstance(svgAttrValue, str)
                         and svgAttrValue.lower() == "currentcolor"
                     ):
-                        # the color property may be !important too
+                        # the color property may be !important too; without one it is
+                        # black, the default of browsers, for stroke as for fill
                         svgAttrValue = _without_important(
-                            ac.findAttr(node.parent, "color") or defaults[index]
+                            ac.findAttr(node.parent, "color") or "black"
                         )
                     svgAttrValues.append(svgAttrValue)
                 try:
