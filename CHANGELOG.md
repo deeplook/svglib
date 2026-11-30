@@ -16,6 +16,9 @@
   bounding box of the element it clips, for a shape and for a group, as in browsers.
   Its coordinates, which are fractions of the box, were read as user units, so the
   clip was a tiny shape at the origin and the element disappeared (#576).
+- The `x` and `y` of the `viewBox` of a nested `<svg>` are now the corner of its
+  viewport, as in browsers. They were ignored, so a nested `<svg viewBox="10 10 30 30">`
+  drew its content shifted by that amount (#581).
 
 ## 2.5.0 (2026-11-27)
 
