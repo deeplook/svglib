@@ -1641,6 +1641,7 @@ class SvgRenderer:
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
+        self._empty_non_invertible_groups(main_group)
         main_group.translate(0 - view_box.x, -view_box.height - view_box.y)
 
         width, height = self.shape_converter.convert_length_attrs(
@@ -1649,6 +1650,22 @@ class SvgRenderer:
         drawing = Drawing(width * PX_TO_PT, height * PX_TO_PT)
         drawing.add(main_group)
         return drawing
+
+    @staticmethod
+    def _empty_non_invertible_groups(root: Group) -> None:
+        """Remove the content of the groups with a transform like ``scale(0)``.
+
+        An element with such a transform is not rendered, and ReportLab raises
+        ZeroDivisionError when it inverts the matrix while drawing.
+        """
+        pending = [root]
+        while pending:
+            group = pending.pop()
+            a, b, c, d = group.transform[:4]
+            if a * d - b * c == 0:
+                group.contents = []
+                group.transform = (1, 0, 0, 1, 0, 0)
+            pending.extend(item for item in group.contents if isinstance(item, Group))
 
     def renderNode(self, node: NodeTracker, parent: Optional[Group] = None) -> None:
         """Render a single SVG node and add it to a parent group.

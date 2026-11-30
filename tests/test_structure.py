@@ -1,6 +1,7 @@
 """Document structure: groups, switch, symbol and view boxes."""
 
 import pytest
+from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import (
     Group,
     Path,
@@ -602,3 +603,24 @@ def test_malformed_viewbox_is_ignored():
             'viewBox="%s"><rect x="1" y="1" width="5" height="5"/></svg>' % view_box
         )
         assert drawing is not None
+
+
+@pytest.mark.parametrize("transform", ["scale(0)", "scale(1,0)", "matrix(1 1 1 1 0 0)"])
+@pytest.mark.parametrize(
+    "content",
+    [
+        '<rect width="10" height="10" transform="{}"/>',
+        '<g transform="{}"><rect width="10" height="10"/></g>',
+        '<text x="1" y="9" transform="{}">a</text>',
+    ],
+    ids=["shape", "group", "text"],
+)
+def test_non_invertible_transform_is_not_rendered(content, transform):
+    drawing = drawing_from_svg(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        + content.format(transform)
+        + '<rect x="20" y="20" width="10" height="10"/></svg>'
+    )
+    # only the second rect is drawn
+    assert drawing.getBounds() == pytest.approx((15, 52.5, 22.5, 60))
+    assert renderPDF.drawToString(drawing).startswith(b"%PDF")
