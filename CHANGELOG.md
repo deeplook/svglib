@@ -19,6 +19,10 @@
 - The `x` and `y` of the `viewBox` of a nested `<svg>` are now the corner of its
   viewport, as in browsers. They were ignored, so a nested `<svg viewBox="10 10 30 30">`
   drew its content shifted by that amount (#581).
+- The content of a nested `<svg>` that is outside of its viewport is no longer drawn,
+  as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
+  rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
+  was not cut to its viewport (#582).
 
 ## 2.5.0 (2026-11-27)
 
