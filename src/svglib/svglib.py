@@ -101,6 +101,7 @@ from .utils import (
     flatten_path,
     normalise_svg_path,
     place_glyphs_on_path,
+    separate_numbers,
 )
 
 # SVG user units are px; ReportLab works in points.  1 px = 0.75 pt (96 dpi / 72 dpi).
@@ -748,7 +749,7 @@ class AttributeConverter:
             bi, bj = brackets[i], brackets[i + 1]
             subline = line[bi + 1 : bj]
             subline = subline.strip()
-            subline = subline.replace(",", " ")
+            subline = separate_numbers(subline.replace(",", " "))
             subline = re.sub(r"[ \t\r\n]+", ",", subline)
             try:
                 if "," in subline:
@@ -2987,7 +2988,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3015,7 +3016,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:

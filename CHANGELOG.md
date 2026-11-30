@@ -12,6 +12,10 @@
   `x2="50%"` to one in `gradientUnits="userSpaceOnUse"` read it as a fraction of 1
   user unit, so it was a flat color over the whole shape, and now it is half of the
   viewport, as in browsers (#577).
+- Numbers that only a sign or a decimal point separates are now read in the
+  `points` of a `<polygon>` or a `<polyline>` and in a `transform`, as in browsers.
+  `points="10-10 90-10 50 80"` raised `ValueError`, so the whole file could not be
+  converted, and a `transform="translate(50-5)"` was ignored with a warning.
 - A `<clipPath>` with `clipPathUnits="objectBoundingBox"` is now stretched to the
   bounding box of the element it clips, for a shape and for a group, as in browsers.
   Its coordinates, which are fractions of the box, were read as user units, so the
