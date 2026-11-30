@@ -1843,7 +1843,9 @@ class SvgRenderer:
                     or "1"
                 )
             try:
-                opacity = float(stop_opacity_str)
+                opacity = self.attrConverter.convertOpacity(
+                    _without_important(stop_opacity_str)
+                )
             except (ValueError, TypeError):
                 opacity = 1.0
 

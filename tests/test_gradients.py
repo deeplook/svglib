@@ -1218,3 +1218,31 @@ class TestGradients:
             )
         else:
             assert (shape._cx, shape._cy, shape._r) == pytest.approx(geometry)
+
+    @pytest.mark.parametrize(
+        "attribute,expected",
+        [
+            pytest.param('stop-opacity="50%"', 0.5, id="percentage"),
+            pytest.param('style="stop-opacity: 25%"', 0.25, id="style-percentage"),
+            pytest.param('stop-opacity="0.5"', 0.5, id="number"),
+            pytest.param('style="stop-opacity: 0.5 !important"', 0.5, id="important"),
+            pytest.param('stop-opacity="2"', 1, id="above-1"),
+            pytest.param('stop-opacity="-50%"', 0, id="below-0"),
+            pytest.param('stop-opacity="abc"', 1, id="invalid"),
+        ],
+    )
+    def test_gradient_stop_opacity(self, attribute, expected):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f'<linearGradient id="g1"><stop offset="0" {attribute}/></linearGradient>'
+            "</svg>"
+        )
+        from io import BytesIO
+
+        from svglib.svglib import SvgRenderer, load_svg_file
+
+        renderer = SvgRenderer("")
+        renderer.render(load_svg_file(BytesIO(svg.encode())))
+
+        [(_, color)] = renderer.gradient_defs["g1"]["stops"]
+        assert color.alpha == pytest.approx(expected)

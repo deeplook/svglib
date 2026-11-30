@@ -23,6 +23,10 @@
   as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
   rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
   was not cut to its viewport (#582).
+- The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
+  end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
+  `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
+  was.
 - A `<use>` of a `<symbol>` with a `viewBox` now scales the symbol to its `width` and
   `height`, which are 100% of the viewport by default, with the `x` and `y` of the
   `viewBox` and its `preserveAspectRatio`, as in browsers. The `viewBox` was ignored,
