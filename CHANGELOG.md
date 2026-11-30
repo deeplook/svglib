@@ -30,6 +30,9 @@
 - A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
   It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
   Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).
+- A gradient fill is now painted with the `fill-opacity` and the `opacity` of its shape,
+  as in browsers. They were ignored, so a shape with `fill="url(#g)" opacity=".5"`,
+  or in a group with an `opacity`, was painted opaque (#585).
 
 ## 2.5.0 (2026-11-27)
 
