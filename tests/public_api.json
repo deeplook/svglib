@@ -558,6 +558,9 @@
   "_shape_to_pdf_path": {
    "what": "callable(POSITIONAL_OR_KEYWORD:canvas, POSITIONAL_OR_KEYWORD:shape)"
   },
+  "_starts_with_moveto": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:path_data)"
+  },
   "_without_important": {
    "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },
