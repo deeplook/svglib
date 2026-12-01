@@ -378,6 +378,7 @@
     "_overflows",
     "_percents_of_viewport",
     "_render_svg_in_image",
+    "_render_used_svg",
     "_resolve_gradient",
     "_set_root_font_size",
     "_use_origin",

@@ -74,6 +74,10 @@
   `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
   raised `ValueError`, so one such value made the whole file fail. Units are now
   read in any case, such as `100Q` or `40PX`, which raised it too (#597).
+- The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
+  those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
+  without a size filled the whole viewport instead of the size that the `<use>`
+  asked for (#594).
 - `rgb()` and `hsl()` colors are now read in the CSS Color 4 syntax, such as
   `rgb(255 0 0 / 50%)`, with an alpha in percent, and with or without the `a` of
   `rgba()`. Such a color could not be read, so the shape was not painted with it.
