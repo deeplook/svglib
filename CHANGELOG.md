@@ -44,6 +44,11 @@
 - An element with a transform that cannot be inverted, such as `scale(0)`, is now
   left out, as in browsers. The conversion succeeded, but drawing the result raised
   `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
+- A `<path>` whose data does not start with a moveto is now not drawn, as in
+  browsers, with a warning, and a `<clipPath>` with only such paths clips
+  everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
+  raised `AssertionError`, `KeyError` or `IndexError`, so one such path made the
+  whole file fail.
 
 ## 2.5.0 (2026-11-27)
 

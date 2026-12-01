@@ -2214,6 +2214,8 @@ class SvgRenderer:
                 valid_nodes = ["path", "rect", "circle", "ellipse", "polygon"]
                 if child_name in valid_nodes:
                     item = self.shape_converter.convertShape(child_name, child)
+                    if item is None:
+                        continue
 
                     # The transform will be applied in the get_shape_from_group
                     if isinstance(item, Group):
@@ -2253,7 +2255,11 @@ class SvgRenderer:
         found_shapes: list[Path] = []
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
-            if not any(True for _ in self.definitions[ref].iter_children()):
+            if all(
+                node_name(child) == "path"
+                and not _starts_with_moveto(child.getAttribute("d") or "")
+                for child in self.definitions[ref].iter_children()
+            ):
                 # A <clipPath> without any shape clips everything away. ReportLab
                 # ignores a clipping path without points, so use one without area.
                 nothing = ClippingPath()
@@ -2903,6 +2909,11 @@ class SvgShapeConverter:
         return [key[7:].lower() for key in dir(cls) if key.startswith("convert")]
 
 
+def _starts_with_moveto(path_data: str) -> bool:
+    """Tell whether path data starts with a moveto, without which it is not drawn."""
+    return path_data.lstrip().startswith(("M", "m"))
+
+
 def _without_important(value: Any) -> Any:
     """A style value without its !important flag."""
     if isinstance(value, str):
@@ -3284,6 +3295,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         """Convert an SVG <path> element to a ReportLab Path."""
         d = node.get("d")
         if not d:
+            return None
+        if not _starts_with_moveto(d):
+            # Path data starts with a moveto; without one nothing is drawn
+            logger.warning("Ignoring a path that does not start with a moveto")
             return None
         normPath = normalise_svg_path(d)
         path = Path()
