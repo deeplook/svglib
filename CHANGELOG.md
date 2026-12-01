@@ -56,6 +56,8 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
+  as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
 - A path is now drawn up to the first command that lacks numbers, as in browsers.
   Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
   `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
