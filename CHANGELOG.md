@@ -56,6 +56,8 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
+  as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
 - A `<polygon>` or a `<polyline>` with an odd number of coordinates is now drawn
   without the last one, as in browsers, with a warning. The whole shape was left
   out, also from a `<clipPath>`, so what it clipped was not clipped.

@@ -49,6 +49,27 @@ class TestRectNode:
         assert rect.strokeColor is None
 
 
+class TestEllipseNode:
+    @staticmethod
+    def radii(attributes):
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node(f'<ellipse cx="50" cy="50" {attributes}/>')
+        ellipse = converter.convertEllipse(node)
+        return ellipse.rx, ellipse.ry
+
+    def test_missing_radius_is_the_other_one(self):
+        assert self.radii('rx="30"') == (30, 30)
+        assert self.radii('ry="20"') == (20, 20)
+
+    def test_both_radii(self):
+        assert self.radii('rx="30" ry="10"') == (30, 10)
+        # an explicit 0 is kept: the ellipse is not drawn
+        assert self.radii('rx="30" ry="0"') == (30, 0)
+
+    def test_no_radius(self):
+        assert self.radii("") == (0, 0)
+
+
 class TestLineNode:
     def test_length_zero(self):
         converter = svglib.Svg2RlgShapeConverter(None)
