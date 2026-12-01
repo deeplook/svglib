@@ -101,6 +101,7 @@ from .utils import (
     flatten_path,
     normalise_svg_path,
     place_glyphs_on_path,
+    separate_numbers,
 )
 
 # SVG user units are px; ReportLab works in points.  1 px = 0.75 pt (96 dpi / 72 dpi).
@@ -748,7 +749,7 @@ class AttributeConverter:
             bi, bj = brackets[i], brackets[i + 1]
             subline = line[bi + 1 : bj]
             subline = subline.strip()
-            subline = subline.replace(",", " ")
+            subline = separate_numbers(subline.replace(",", " "))
             subline = re.sub(r"[ \t\r\n]+", ",", subline)
             try:
                 if "," in subline:
@@ -1653,6 +1654,7 @@ class SvgRenderer:
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
+        self._empty_non_invertible_groups(main_group)
         main_group.translate(0 - view_box.x, -view_box.height - view_box.y)
 
         width, height = self.shape_converter.convert_length_attrs(
@@ -1661,6 +1663,22 @@ class SvgRenderer:
         drawing = Drawing(width * PX_TO_PT, height * PX_TO_PT)
         drawing.add(main_group)
         return drawing
+
+    @staticmethod
+    def _empty_non_invertible_groups(root: Group) -> None:
+        """Remove the content of the groups with a transform like ``scale(0)``.
+
+        An element with such a transform is not rendered, and ReportLab raises
+        ZeroDivisionError when it inverts the matrix while drawing.
+        """
+        pending = [root]
+        while pending:
+            group = pending.pop()
+            a, b, c, d = group.transform[:4]
+            if a * d - b * c == 0:
+                group.contents = []
+                group.transform = (1, 0, 0, 1, 0, 0)
+            pending.extend(item for item in group.contents if isinstance(item, Group))
 
     def renderNode(self, node: NodeTracker, parent: Optional[Group] = None) -> None:
         """Render a single SVG node and add it to a parent group.
@@ -1863,7 +1881,9 @@ class SvgRenderer:
                     or "1"
                 )
             try:
-                opacity = float(stop_opacity_str)
+                opacity = self.attrConverter.convertOpacity(
+                    _without_important(stop_opacity_str)
+                )
             except (ValueError, TypeError):
                 opacity = 1.0
 
@@ -3034,7 +3054,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3062,7 +3082,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3302,6 +3322,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             op: str
             nums: list[float]
             op, nums = normPath[i : i + 2]  # type: ignore
+
+            if lastop in ("Z", "z") and op not in ("m", "M", "Z", "z"):
+                # The next subpath starts where the closed one started
+                path.moveTo(*subpath_start)
 
             if op in ("m", "M") and i > 0 and path.operators[-1] != _CLOSEPATH:
                 unclosed_subpath_pointers.append(len(path.operators))
