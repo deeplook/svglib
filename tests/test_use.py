@@ -3,6 +3,7 @@
 import logging
 from typing import Any
 
+import pytest
 from reportlab.graphics.shapes import (
     Group,
     Rect,
@@ -405,3 +406,42 @@ class TestImageReferences:
         assert drawing is not None
         assert not caplog.records
         assert TestUseNode._count_rects(drawing) == 4
+
+
+class TestUseOfSvg:
+    """A <use> that refers to an <svg>."""
+
+    def _bounds(self, svg_attrs, uses):
+        return drawing_from_svg(
+            f"""<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <defs><svg id="s" {svg_attrs}><rect width="100%" height="100%"/></svg>
+            </defs>{uses}</svg>"""
+        ).getBounds()
+
+    @pytest.mark.parametrize(
+        "svg_attrs, use, size",
+        [
+            ("", 'width="40" height="30"', (40, 30)),
+            ('width="20" height="20"', 'width="60" height="60"', (60, 60)),
+            ('width="20" height="20"', "", (20, 20)),
+            ('width="20" height="20"', 'width="auto" height="auto"', (20, 20)),
+            ("", 'width="50%" height="25%"', (50, 25)),
+            ("", 'style="width: 40px; height: 40px"', (40, 40)),
+        ],
+    )
+    def test_size_of_the_use_replaces_the_size_of_the_svg(self, svg_attrs, use, size):
+        x0, y0, x1, y1 = self._bounds(
+            f'viewBox="0 0 10 10" preserveAspectRatio="none" {svg_attrs}',
+            f'<use href="#s" {use}/>',
+        )
+
+        # The drawing is in points, 0.75 of a user unit
+        assert (x1 - x0, y1 - y0) == pytest.approx((size[0] * 0.75, size[1] * 0.75))
+
+    def test_size_of_one_use_is_not_kept_for_the_next(self):
+        x0, y0, x1, y1 = self._bounds(
+            'viewBox="0 0 10 10" width="20" height="20"',
+            '<use href="#s" width="50" height="50"/><use href="#s" x="60" y="60"/>',
+        )
+
+        assert (x1, y1 - y0) == pytest.approx((80 * 0.75, 80 * 0.75))

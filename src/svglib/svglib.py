@@ -2847,7 +2847,10 @@ class SvgRenderer:
                 # already done)
                 node.append(copy.deepcopy(item))
             symbol = list(node.iter_children())[-1]
-            self.renderNode(symbol, parent=group)
+            if node_name(symbol) == "svg":
+                self._render_used_svg(node, symbol, group)
+            else:
+                self.renderNode(symbol, parent=group)
             if (
                 node_name(symbol) == "symbol"
                 and group.contents
@@ -2858,6 +2861,30 @@ class SvgRenderer:
         finally:
             self._use_stack.pop()
         return group
+
+    def _render_used_svg(self, use: NodeTracker, svg: NodeTracker, group: Any) -> None:
+        """Render the <svg> that a <use> refers to, with the size of the <use>.
+
+        The width and height of the <use> replace those of the <svg> (SVG 2
+        section 5.6). Without them the <svg> keeps its own, and auto is ignored.
+        They are restored afterwards, as the copy can be referenced again.
+        """
+        self.attrConverter._applyStyleRules(use)
+        self.attrConverter._applyStyleRules(svg)
+        attrib = svg.etree_element.attrib
+        saved = {name: attrib.get(name) for name in ("width", "height")}
+        for name in saved:
+            value = _without_important(use.getAttribute(name) or "")
+            if value and value != "auto":
+                attrib[name] = value
+        try:
+            self.renderNode(svg, parent=group)
+        finally:
+            for name, original in saved.items():
+                if original is None:
+                    attrib.pop(name, None)
+                else:
+                    attrib[name] = original
 
     def _fit_symbol_to_viewport(
         self, use: NodeTracker, symbol: NodeTracker, group: Group
