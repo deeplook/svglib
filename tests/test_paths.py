@@ -1,6 +1,9 @@
 """Paths, arcs and clipping paths."""
 
+import io
+
 import pytest
+from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import (
     _CLOSEPATH,
     _CURVETO,
@@ -20,8 +23,57 @@ from tests.utils import (
 )
 
 
+def _walk(node):
+    yield node
+    for child in getattr(node, "contents", []):
+        yield from _walk(child)
+
+
 class TestPaths:
     """Testing path-related code."""
+
+    @pytest.mark.parametrize(
+        "path_data",
+        [
+            "L10 10 H90",
+            "10 10 L20 20",
+            ",M10 10 L20 20",
+            "Z",
+            "z M10 10 L20 20",
+            "H5",
+            "A 5 5 0 0 1 10 10",
+            "none",
+        ],
+    )
+    def test_path_without_a_first_moveto_is_not_drawn(self, path_data):
+        drawing = drawing_from_svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <path d="%s"/><rect width="10" height="10"/></svg>"""
+            % path_data
+        )
+
+        assert drawing.getBounds() == (0, 67.5, 7.5, 75)
+
+    def test_path_with_whitespace_before_the_moveto_is_drawn(self):
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node('<path d=" \t\n m10 10 h20"/>')
+
+        assert converter.convertPath(node) is not None
+
+    @pytest.mark.parametrize(
+        "content",
+        ['<path d="L10 10 H90 V90 Z"/>', "<path/>", '<path d="10 10"/><path d="Z"/>'],
+    )
+    def test_clip_path_with_only_paths_not_drawn_clips_everything(self, content):
+        drawing = drawing_from_svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <clipPath id="c">%s</clipPath>
+            <rect width="100" height="100" clip-path="url(#c)"/></svg>"""
+            % content
+        )
+
+        clips = [item for item in _walk(drawing) if isinstance(item, ClippingPath)]
+        assert [clip.points for clip in clips] == [[0, 0]]
 
     @pytest.mark.parametrize(
         "command,end",
@@ -613,3 +665,31 @@ class TestPaths:
             raster = f"clipping/{test_file}.png"
 
             assert svg_raster_difference(svg, raster, 4 / 3) == 0
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("M10", []),
+        ("M10 10 L60", ["M", [10, 10]]),
+        ("M10 10 L60 10 70", ["M", [10, 10], "L", [60, 10]]),
+        ("M10 10 L60 10 L70 Z", ["M", [10, 10], "L", [60, 10]]),
+        ("M10 10 C1 2 3 4 5 L60 10", ["M", [10, 10]]),
+        ("M10 10 A5 5 0 0 1", ["M", [10, 10]]),
+        ("M10 10 L x L20 20", ["M", [10, 10]]),
+        ("M10 10 H Z", ["M", [10, 10]]),
+        ("M10 10 Z 20 20 L30 30", ["M", [10, 10], "Z", []]),
+    ],
+)
+def test_path_is_read_up_to_a_command_that_lacks_numbers(path, expected):
+    assert utils.normalise_svg_path(path) == expected
+
+
+@pytest.mark.parametrize("path", ["M10", "M10 10 L60 10 L60", "M10 10 Z 20"])
+def test_incomplete_path_does_not_stop_the_conversion(path):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f'<path d="{path}"/><rect width="5" height="5"/></svg>'
+    )
+    drawing = svglib.svg2rlg(io.BytesIO(svg.encode()))
+    renderPDF.drawToString(drawing)
