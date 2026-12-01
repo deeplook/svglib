@@ -56,6 +56,10 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- A path is now drawn up to the first command that lacks numbers, as in browsers.
+  Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
+  `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
+  the whole file fail.
 
 ## 2.5.0 (2026-11-27)
 
