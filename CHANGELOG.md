@@ -58,6 +58,9 @@
   painted, and the fallback is used for a reference that cannot be found (#591).
 - An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
   as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
+- Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
+  drawn, as in browsers. Hidden text keeps its space, and text that is not
+  displayed takes none. Both were drawn like any other text.
 
 ## 2.5.0 (2026-11-27)
 
