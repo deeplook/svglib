@@ -63,6 +63,9 @@
   everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
   raised `AssertionError`, `KeyError` or `IndexError`, so one such path made the
   whole file fail (#593).
+- A `<polygon>` or a `<polyline>` with an odd number of coordinates is now drawn
+  without the last one, as in browsers, with a warning. The whole shape was left
+  out, also from a `<clipPath>`, so what it clipped was not clipped (#595).
 
 ## 2.5.0 (2026-11-27)
 
