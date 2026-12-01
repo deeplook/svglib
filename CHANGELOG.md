@@ -26,7 +26,8 @@
 - The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
   end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
   `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
-  was.
+  was. This shows in a gradient with no extent, which is painted in the color of
+  its last stop; other gradients are not yet painted with the opacity of their stops.
 - A `<use>` of a `<symbol>` with a `viewBox` now scales the symbol to its `width` and
   `height`, which are 100% of the viewport by default, with the `x` and `y` of the
   `viewBox` and its `preserveAspectRatio`, as in browsers. The `viewBox` was ignored,
