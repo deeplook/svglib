@@ -56,6 +56,8 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
+  as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
 - An invalid length of a shape, an image or an `<svg>`, such as `width="abc"` or
   `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
   raised `ValueError`, so one such value made the whole file fail. Units are now
