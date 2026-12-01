@@ -56,6 +56,10 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- An invalid length of a shape, an image or an `<svg>`, such as `width="abc"` or
+  `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
+  raised `ValueError`, so one such value made the whole file fail. Units are now
+  read in any case, such as `100Q` or `40PX`, which raised it too.
 
 ## 2.5.0 (2026-11-27)
 
