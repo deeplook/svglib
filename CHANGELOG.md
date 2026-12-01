@@ -70,6 +70,9 @@
   Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
   `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
   the whole file fail (#596).
+- An element with both `href` and `xlink:href` now uses `href`, as SVG 2 says and
+  browsers do. `xlink:href` was used, so a `<use>`, an `<image>`, a `<textPath>`
+  or a gradient with both could show the old target.
 
 ## 2.5.0 (2026-11-27)
 

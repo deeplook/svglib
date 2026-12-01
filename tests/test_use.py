@@ -3,6 +3,7 @@
 import logging
 from typing import Any
 
+import pytest
 from reportlab.graphics.shapes import (
     Group,
     Rect,
@@ -405,3 +406,28 @@ class TestImageReferences:
         assert drawing is not None
         assert not caplog.records
         assert TestUseNode._count_rects(drawing) == 4
+
+
+@pytest.mark.parametrize(
+    "link, width",
+    [
+        ('href="#small" xlink:href="#big"', 20),
+        ('xlink:href="#big" href="#small"', 20),
+        ('xlink:href="#big"', 60),
+        ('href="#small" xlink:href="#missing"', 20),
+    ],
+)
+def test_href_wins_over_xlink_href(link, width):
+    drawing = drawing_from_svg(
+        f"""<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">
+          <defs>
+            <rect id="small" width="20" height="20"/>
+            <rect id="big" width="60" height="60"/>
+          </defs>
+          <use {link}/>
+        </svg>"""
+    )
+    # the size of the drawing is in points, 0.75 of the user units
+    left, _, right, _ = drawing.getBounds()
+    assert right - left == width * 0.75
