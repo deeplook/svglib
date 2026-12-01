@@ -44,6 +44,10 @@
 - An element with a transform that cannot be inverted, such as `scale(0)`, is now
   left out, as in browsers. The conversion succeeded, but drawing the result raised
   `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
+- The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
+  those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
+  without a size filled the whole viewport instead of the size that the `<use>`
+  asked for.
 
 ## 2.5.0 (2026-11-27)
 
