@@ -48,6 +48,11 @@
   start of the closed subpath, as in browsers. Relative coordinates, and the missing
   coordinate of `H` and `V`, were taken from the last point before the `z`, so the
   rest of the path was drawn in the wrong place (#589).
+- The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
+  end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
+  `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
+  was. This shows in a gradient with no extent, which is painted in the color of
+  its last stop; other gradients are not yet painted with the opacity of their stops (#590).
 
 ## 2.5.0 (2026-11-27)
 
