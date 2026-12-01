@@ -62,7 +62,7 @@
   browsers, with a warning, and a `<clipPath>` with only such paths clips
   everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
   raised `AssertionError`, `KeyError` or `IndexError`, so one such path made the
-  whole file fail.
+  whole file fail (#593).
 
 ## 2.5.0 (2026-11-27)
 
