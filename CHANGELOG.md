@@ -70,6 +70,10 @@
   Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
   `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
   the whole file fail (#596).
+- A `<rect>`, `<circle>` or `<ellipse>` with a negative size is now not drawn, as
+  in browsers, with a warning, and a `<clipPath>` with only such shapes clips
+  everything away. It was drawn. A negative `rx` or `ry` of a `<rect>` or an
+  `<ellipse>` is now ignored, as if it was missing.
 
 ## 2.5.0 (2026-11-27)
 
