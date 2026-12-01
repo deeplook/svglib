@@ -373,6 +373,7 @@
    "members": [
     "_apply_gradient_fill",
     "_clips_overflow",
+    "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
     "_overflows",
     "_percents_of_viewport",
