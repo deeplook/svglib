@@ -58,9 +58,14 @@
   painted, and the fallback is used for a reference that cannot be found (#591).
 - An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
   as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
+- A `<path>` whose data does not start with a moveto is now not drawn, as in
+  browsers, with a warning, and a `<clipPath>` with only such paths clips
+  everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
+  raised `AssertionError`, `KeyError` or `IndexError`, so one such path made the
+  whole file fail (#593).
 - A `<polygon>` or a `<polyline>` with an odd number of coordinates is now drawn
   without the last one, as in browsers, with a warning. The whole shape was left
-  out, also from a `<clipPath>`, so what it clipped was not clipped.
+  out, also from a `<clipPath>`, so what it clipped was not clipped (#595).
 
 ## 2.5.0 (2026-11-27)
 
