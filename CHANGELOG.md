@@ -74,6 +74,10 @@
   `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
   raised `ValueError`, so one such value made the whole file fail. Units are now
   read in any case, such as `100Q` or `40PX`, which raised it too (#597).
+- The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
+  those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
+  without a size filled the whole viewport instead of the size that the `<use>`
+  asked for (#594).
 - A child of a `<switch>` with an empty `requiredExtensions` or `systemLanguage`
   is now skipped, as the SVG spec says and browsers do. It was drawn instead of
   the child after it.
