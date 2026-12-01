@@ -373,6 +373,7 @@
    "members": [
     "_apply_gradient_fill",
     "_clips_overflow",
+    "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
     "_overflows",
     "_percents_of_viewport",
@@ -611,6 +612,9 @@
   "register_font": {
    "what": "callable(POSITIONAL_OR_KEYWORD:font_name, POSITIONAL_OR_KEYWORD:font_path, POSITIONAL_OR_KEYWORD:weight, POSITIONAL_OR_KEYWORD:style, POSITIONAL_OR_KEYWORD:rlgFontName)"
   },
+  "separate_numbers": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
+  },
   "split_whitespace": {
    "what": "external"
   },
@@ -637,6 +641,9 @@
   "Union": {
    "what": "external"
   },
+  "_ADJACENT_NUMBER_RE": {
+   "what": "external"
+  },
   "_ARC_ARGUMENTS": {
    "what": "constant (re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([01])'), re.compile('[\\\\s,]*([01])'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'))"
   },
@@ -645,6 +652,9 @@
   },
   "_ARC_NUMBER": {
    "what": "constant '[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'"
+  },
+  "_NUMBER_RE": {
+   "what": "external"
   },
   "_PathSegment": {
    "what": "external"
@@ -708,6 +718,9 @@
   },
   "rotate": {
    "what": "external"
+  },
+  "separate_numbers": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },
   "sin": {
    "what": "external"

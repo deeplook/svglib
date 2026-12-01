@@ -41,6 +41,13 @@
   into their pattern, and a negative offset moves them backwards. It was ignored, so
   a path with `stroke-dasharray="80" stroke-dashoffset="80"`, which animated icons
   use to hide a line until it is drawn, was drawn in full (#586).
+- Numbers that only a sign or a decimal point separates are now read in the
+  `points` of a `<polygon>` or a `<polyline>` and in a `transform`, as in browsers.
+  `points="10-10 90-10 50 80"` raised `ValueError`, so the whole file could not be
+  converted, and a `transform="translate(50-5)"` was ignored with a warning (#587).
+- An element with a transform that cannot be inverted, such as `scale(0)`, is now
+  left out, as in browsers. The conversion succeeded, but drawing the result raised
+  `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
 
 ## 2.5.0 (2026-11-27)
 
