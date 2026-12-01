@@ -44,6 +44,10 @@
 - An element with a transform that cannot be inverted, such as `scale(0)`, is now
   left out, as in browsers. The conversion succeeded, but drawing the result raised
   `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
+- A command that follows `z` in a path, other than `m` or `M`, now starts at the
+  start of the closed subpath, as in browsers. Relative coordinates, and the missing
+  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
+  rest of the path was drawn in the wrong place (#589).
 - The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
