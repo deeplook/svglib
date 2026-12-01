@@ -48,6 +48,14 @@
   start of the closed subpath, as in browsers. Relative coordinates, and the missing
   coordinate of `H` and `V`, were taken from the last point before the `z`, so the
   rest of the path was drawn in the wrong place (#589).
+- The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
+  end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
+  `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
+  was. This shows in a gradient with no extent, which is painted in the color of
+  its last stop; other gradients are not yet painted with the opacity of their stops (#590).
+- A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
+  browsers. Nothing was painted, even when the gradient existed. The gradient is
+  painted, and the fallback is used for a reference that cannot be found (#591).
 - A `<path>` whose data does not start with a moveto is now not drawn, as in
   browsers, with a warning, and a `<clipPath>` with only such paths clips
   everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
