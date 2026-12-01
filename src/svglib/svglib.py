@@ -900,6 +900,7 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if text == "smaller":
             return em_base / 1.2
 
+        text = text.lower()  # units are case-insensitive, such as Q and PX
         if text.endswith("%"):
             if self.main_box is None:
                 logger.error("Unable to resolve percentage unit without a main box")
@@ -2509,11 +2510,8 @@ class SvgRenderer:
             # A viewBox that is not four numbers is invalid and ignored per the
             # SVG spec; fall through to the width/height fallback below.
         if default_box:
-            width, height = (
-                self.attrConverter.convertLength(
-                    svg_node.getAttribute(name), attr_name=name
-                )
-                for name in ("width", "height")
+            width, height = self.shape_converter.convert_length_attrs(
+                svg_node, "width", "height"
             )
             return Box(0, 0, width, height)
         return Box(0, 0, 0, 0)  # fallback
@@ -2835,7 +2833,10 @@ class SvgRenderer:
                 # already done)
                 node.append(copy.deepcopy(item))
             symbol = list(node.iter_children())[-1]
-            self.renderNode(symbol, parent=group)
+            if node_name(symbol) == "svg":
+                self._render_used_svg(node, symbol, group)
+            else:
+                self.renderNode(symbol, parent=group)
             if (
                 node_name(symbol) == "symbol"
                 and group.contents
@@ -2846,6 +2847,30 @@ class SvgRenderer:
         finally:
             self._use_stack.pop()
         return group
+
+    def _render_used_svg(self, use: NodeTracker, svg: NodeTracker, group: Any) -> None:
+        """Render the <svg> that a <use> refers to, with the size of the <use>.
+
+        The width and height of the <use> replace those of the <svg> (SVG 2
+        section 5.6). Without them the <svg> keeps its own, and auto is ignored.
+        They are restored afterwards, as the copy can be referenced again.
+        """
+        self.attrConverter._applyStyleRules(use)
+        self.attrConverter._applyStyleRules(svg)
+        attrib = svg.etree_element.attrib
+        saved = {name: attrib.get(name) for name in ("width", "height")}
+        for name in saved:
+            value = _without_important(use.getAttribute(name) or "")
+            if value and value != "auto":
+                attrib[name] = value
+        try:
+            self.renderNode(svg, parent=group)
+        finally:
+            for name, original in saved.items():
+                if original is None:
+                    attrib.pop(name, None)
+                else:
+                    attrib[name] = original
 
     def _fit_symbol_to_viewport(
         self, use: NodeTracker, symbol: NodeTracker, group: Group
@@ -3018,10 +3043,19 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 em_base = self.attrConverter.findFontSize(node)
             else:  # the root <svg>, an lxml element
                 em_base = self.attrConverter.root_font_size
-        return [
-            convLength(getAttr(attr), attr_name=attr, em_base=em_base, default=default)  # type: ignore
-            for attr, default in zip(attrs, defaults)
-        ]
+        lengths = []
+        for attr, default in zip(attrs, defaults):
+            value = getAttr(attr)
+            try:
+                length = convLength(
+                    value, attr_name=attr, em_base=em_base, default=default
+                )
+            except ValueError:
+                # An invalid value is ignored, as in browsers
+                logger.warning("Ignoring invalid length %s=%r", attr, value)
+                length = default
+            lengths.append(length)
+        return lengths  # type: ignore
 
     def convertLine(self, node: Any) -> Line:
         """Convert an SVG <line> element to a ReportLab Line."""
