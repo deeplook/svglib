@@ -1,5 +1,6 @@
 """Basic shapes: rectangles, lines, polylines and polygons."""
 
+import pytest
 from reportlab.graphics.shapes import (
     Line,
     Polygon,
@@ -131,6 +132,41 @@ class TestPolylineNode:
         )
         polyline = converter.convertPolyline(node)
         assert polyline is None
+
+
+@pytest.mark.parametrize("name", ["polygon", "polyline"])
+@pytest.mark.parametrize(
+    "points,expected",
+    [
+        ("10-10 90-10 50 80", [10, -10, 90, -10, 50, 80]),
+        ("10+20 30+40", [10, 20, 30, 40]),
+        ("10.5.5 20.5.5", [10.5, 0.5, 20.5, 0.5]),
+        ("1e1-1E1 2e+1,3e-0", [10, -10, 20, 3]),
+    ],
+)
+def test_points_without_separators(name, points, expected):
+    converter = svglib.Svg2RlgShapeConverter(None)
+    node = minimal_svg_node(f'<{name} fill="none" points="{points}" />')
+    convert = {
+        "polygon": converter.convertPolygon,
+        "polyline": converter.convertPolyline,
+    }[name]
+    # the first coordinate can be nudged to keep a closed shape visible
+    assert convert(node).points == pytest.approx(expected, abs=0.1)
+
+
+@pytest.mark.parametrize(
+    "transform,expected",
+    [
+        ("translate(50-5)", [("translate", (50.0, -5.0))]),
+        ("translate(.5.5)", [("translate", (0.5, 0.5))]),
+        ("rotate(90-5-5)", [("rotate", (90.0, -5.0, -5.0))]),
+        ("matrix(1 0 0 1 20-5)", [("matrix", (1.0, 0.0, 0.0, 1.0, 20.0, -5.0))]),
+        ("scale(1e-1+2)", [("scale", (0.1, 2.0))]),
+    ],
+)
+def test_transform_numbers_without_separators(transform, expected):
+    assert svglib.AttributeConverter().convertTransform(transform) == expected
 
 
 class TestPolygonNode:

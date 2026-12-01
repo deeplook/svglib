@@ -39,6 +39,25 @@
   into their pattern, and a negative offset moves them backwards. It was ignored, so
   a path with `stroke-dasharray="80" stroke-dashoffset="80"`, which animated icons
   use to hide a line until it is drawn, was drawn in full (#586).
+- Numbers that only a sign or a decimal point separates are now read in the
+  `points` of a `<polygon>` or a `<polyline>` and in a `transform`, as in browsers.
+  `points="10-10 90-10 50 80"` raised `ValueError`, so the whole file could not be
+  converted, and a `transform="translate(50-5)"` was ignored with a warning (#587).
+- An element with a transform that cannot be inverted, such as `scale(0)`, is now
+  left out, as in browsers. The conversion succeeded, but drawing the result raised
+  `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
+- A command that follows `z` in a path, other than `m` or `M`, now starts at the
+  start of the closed subpath, as in browsers. Relative coordinates, and the missing
+  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
+  rest of the path was drawn in the wrong place (#589).
+- The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
+  end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
+  `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
+  was. This shows in a gradient with no extent, which is painted in the color of
+  its last stop; other gradients are not yet painted with the opacity of their stops (#590).
+- A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
+  browsers. Nothing was painted, even when the gradient existed. The gradient is
+  painted, and the fallback is used for a reference that cannot be found (#591).
 
 ## 2.5.0 (2026-11-27)
 

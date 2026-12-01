@@ -32,6 +32,27 @@ from typing import Union, cast
 
 from reportlab.graphics.shapes import mmult, rotate, transformPoint, translate
 
+_NUMBER_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_ADJACENT_NUMBER_RE = re.compile(r"[+-]?\.?\d|\.\d")
+
+
+def separate_numbers(value: str) -> str:
+    """Add a space between numbers that follow each other without a separator.
+
+    The grammar of SVG needs none where the sign or the decimal point of the
+    next number ends the previous one.
+
+    Examples:
+        >>> separate_numbers('10-10 1.5.5 1e-5')
+        '10 -10 1.5 .5 1e-5'
+    """
+
+    def add_space(match: re.Match[str]) -> str:
+        adjacent = _ADJACENT_NUMBER_RE.match(match.string, match.end())
+        return f"{match[0]} " if adjacent else match[0]
+
+    return _NUMBER_RE.sub(add_space, value)
+
 
 def split_floats(op: str, min_num: int, value: str) -> list[Union[str, list[float]]]:
     """Parse SVG coordinate string into alternating operators and coordinate lists.

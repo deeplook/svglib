@@ -101,6 +101,7 @@ from .utils import (
     flatten_path,
     normalise_svg_path,
     place_glyphs_on_path,
+    separate_numbers,
 )
 
 # SVG user units are px; ReportLab works in points.  1 px = 0.75 pt (96 dpi / 72 dpi).
@@ -748,7 +749,7 @@ class AttributeConverter:
             bi, bj = brackets[i], brackets[i + 1]
             subline = line[bi + 1 : bj]
             subline = subline.strip()
-            subline = subline.replace(",", " ")
+            subline = separate_numbers(subline.replace(",", " "))
             subline = re.sub(r"[ \t\r\n]+", ",", subline)
             try:
                 if "," in subline:
@@ -1326,6 +1327,11 @@ class ExternalSVG:
 
 _BEZIER_KAPPA = 0.5523  # cubic bezier constant for circle approximation
 
+# A paint with a fallback: a url() followed by a color or "none"
+_URL_FALLBACK_RE = re.compile(
+    r"""(url\(\s*(?:"[^"]*"|'[^']*'|[^)"'\s]*)\s*\))\s+(\S.*)""", re.IGNORECASE
+)
+
 # Match values: url(#name), url('#name'), url("#name"), url( "#name" )
 _GRADIENT_URL_RE = re.compile(r"""url\(\s*(['"]?)#([^'"]+?)\1\s*\)""")
 
@@ -1648,6 +1654,7 @@ class SvgRenderer:
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
+        self._empty_non_invertible_groups(main_group)
         main_group.translate(0 - view_box.x, -view_box.height - view_box.y)
 
         width, height = self.shape_converter.convert_length_attrs(
@@ -1656,6 +1663,22 @@ class SvgRenderer:
         drawing = Drawing(width * PX_TO_PT, height * PX_TO_PT)
         drawing.add(main_group)
         return drawing
+
+    @staticmethod
+    def _empty_non_invertible_groups(root: Group) -> None:
+        """Remove the content of the groups with a transform like ``scale(0)``.
+
+        An element with such a transform is not rendered, and ReportLab raises
+        ZeroDivisionError when it inverts the matrix while drawing.
+        """
+        pending = [root]
+        while pending:
+            group = pending.pop()
+            a, b, c, d = group.transform[:4]
+            if a * d - b * c == 0:
+                group.contents = []
+                group.transform = (1, 0, 0, 1, 0, 0)
+            pending.extend(item for item in group.contents if isinstance(item, Group))
 
     def renderNode(self, node: NodeTracker, parent: Optional[Group] = None) -> None:
         """Render a single SVG node and add it to a parent group.
@@ -1749,11 +1772,19 @@ class SvgRenderer:
             visibility = self.attrConverter.findAttr(node, "visibility")
             if item and display != "none" and visibility not in ("hidden", "collapse"):
                 fill_val = self.attrConverter.findAttr(node, "fill")
-                m = _GRADIENT_URL_RE.fullmatch(fill_val.strip()) if fill_val else None
+                m = None
+                if fill_val:
+                    fill_val = fill_val.strip()
+                    # the reference can be followed by a fallback color
+                    fallback = _URL_FALLBACK_RE.match(fill_val)
+                    reference = fallback.group(1) if fallback else fill_val
+                    m = _GRADIENT_URL_RE.fullmatch(reference)
                 if m:
                     grad_id = m.group(2)
                     grad_def = self._resolve_gradient(grad_id)
                     if grad_def is not None:
+                        # the gradient replaces a fallback color
+                        _clear_fill(item)
                         item = self._apply_gradient_fill(item, grad_def)
                 parent.add(item)
         else:
@@ -1850,7 +1881,9 @@ class SvgRenderer:
                     or "1"
                 )
             try:
-                opacity = float(stop_opacity_str)
+                opacity = self.attrConverter.convertOpacity(
+                    _without_important(stop_opacity_str)
+                )
             except (ValueError, TypeError):
                 opacity = 1.0
 
@@ -2885,6 +2918,15 @@ class SvgShapeConverter:
         return [key[7:].lower() for key in dir(cls) if key.startswith("convert")]
 
 
+def _clear_fill(item: Any) -> None:
+    """Remove the fill of a shape, or of all the shapes in a group."""
+    if isinstance(item, Group):
+        for child in item.contents:
+            _clear_fill(child)
+    elif getattr(item, "fillColor", None) is not None:
+        item.fillColor = None
+
+
 def _without_important(value: Any) -> Any:
     """A style value without its !important flag."""
     if isinstance(value, str):
@@ -3014,7 +3056,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3042,7 +3084,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3282,6 +3324,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             op: str
             nums: list[float]
             op, nums = normPath[i : i + 2]  # type: ignore
+
+            if lastop in ("Z", "z") and op not in ("m", "M", "Z", "z"):
+                # The next subpath starts where the closed one started
+                path.moveTo(*subpath_start)
 
             if op in ("m", "M") and i > 0 and path.operators[-1] != _CLOSEPATH:
                 unclosed_subpath_pointers.append(len(path.operators))
@@ -3583,6 +3629,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         else:
                             svgAttrValue = defaults[index]  # type: ignore
                     svgAttrValue = _without_important(svgAttrValue)
+                    if isinstance(svgAttrValue, str):
+                        # In "url(#id) blue" the color is painted if the
+                        # reference cannot be, and a gradient replaces it later
+                        fallback = _URL_FALLBACK_RE.match(svgAttrValue.strip())
+                        if fallback:
+                            svgAttrValue = fallback.group(2)
                     # CSS keywords are case-insensitive: "currentcolor", "CurrentColor".
                     if (
                         isinstance(svgAttrValue, str)
