@@ -1,6 +1,9 @@
 """Basic shapes: rectangles, lines, polylines and polygons."""
 
+import io
+
 import pytest
+from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import (
     Line,
     Polygon,
@@ -202,6 +205,37 @@ class TestPolygonNode:
         converter = svglib.Svg2RlgShapeConverter(None)
         node = minimal_svg_node('<polygon points="10" />')
         assert converter.convertPolygon(node) is None
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        '<rect width="abc" height="5"/>',
+        '<rect x="5xx" width="5" height="5"/>',
+        '<rect width="5" height="5" rx="auto" ry="2"/>',
+        '<circle cx="abc" r="5"/>',
+        '<ellipse rx="abc" ry="5"/>',
+        '<line x1="abc" x2="5" stroke="red"/>',
+        '<svg width="abc" height="5"><rect width="5" height="5"/></svg>',
+    ],
+)
+def test_invalid_length_does_not_stop_the_conversion(element, caplog):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f'{element}<rect width="7" height="7"/></svg>'
+    )
+    drawing = svglib.svg2rlg(io.BytesIO(svg.encode()))
+    renderPDF.drawToString(drawing)
+    assert "Ignoring invalid length" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "upper,lower",
+    [("40PX", "40px"), ("100Q", "100q"), ("3EM", "3em"), ("0.5IN", "0.5in")],
+)
+def test_length_units_in_any_case(upper, lower):
+    converter = svglib.Svg2RlgAttributeConverter()
+    assert converter.convertLength(upper) == converter.convertLength(lower)
 
 
 class TestNegativeSize:
