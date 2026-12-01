@@ -74,6 +74,9 @@
   `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
   raised `ValueError`, so one such value made the whole file fail. Units are now
   read in any case, such as `100Q` or `40PX`, which raised it too (#597).
+- A child of a `<switch>` with an empty `requiredExtensions` or `systemLanguage`
+  is now skipped, as the SVG spec says and browsers do. It was drawn instead of
+  the child after it.
 
 ## 2.5.0 (2026-11-27)
 

@@ -2725,8 +2725,9 @@ class SvgRenderer:
         sys_lang_prefix = sys_lang.split("_")[0]
 
         for child in node:
-            # requiredExtensions: svglib supports no external extensions
-            if child.attrib.get("requiredExtensions"):
+            # requiredExtensions: svglib supports no external extensions, and an
+            # empty value is false too
+            if child.attrib.get("requiredExtensions") is not None:
                 continue
             # requiredFeatures: all listed features must be supported
             required = child.attrib.get("requiredFeatures", "")
@@ -2735,8 +2736,9 @@ class SvgRenderer:
                 if not all(f.lower() in SUPPORTED_SVG_FEATURES for f in features):
                     continue
             # systemLanguage: at least one tag must match the system locale
-            sys_language = child.attrib.get("systemLanguage", "")
-            if sys_language:
+            # An empty value is false: it matches no language
+            sys_language = child.attrib.get("systemLanguage")
+            if sys_language is not None:
                 tags = [t.strip() for t in sys_language.split(",")]
                 if not any(t == sys_lang or t == sys_lang_prefix for t in tags):
                     continue

@@ -221,6 +221,20 @@ class TestUseOfSymbolViewBox:
 
 
 class TestSwitchNode:
+    @pytest.mark.parametrize(
+        "condition", ['requiredExtensions=""', 'systemLanguage=""']
+    )
+    def test_empty_condition_is_false(self, condition):
+        drawing = drawing_from_svg(
+            f"""<svg width="100" height="100"><switch>
+              <rect {condition} width="20" height="20"/>
+              <rect width="40" height="40"/>
+            </switch></svg>"""
+        )
+        switch_group = drawing.contents[0].contents[0]
+        rect = switch_group.contents[0]
+        assert (rect.width, rect.height) == (40, 40)
+
     @staticmethod
     def _find_rects(shape):
         from reportlab.graphics.shapes import Rect
