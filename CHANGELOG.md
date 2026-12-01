@@ -44,6 +44,10 @@
 - An element with a transform that cannot be inverted, such as `scale(0)`, is now
   left out, as in browsers. The conversion succeeded, but drawing the result raised
   `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
+- A command that follows `z` in a path, other than `m` or `M`, now starts at the
+  start of the closed subpath, as in browsers. Relative coordinates, and the missing
+  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
+  rest of the path was drawn in the wrong place (#589).
 - A `<path>` whose data does not start with a moveto is now not drawn, as in
   browsers, with a warning, and a `<clipPath>` with only such paths clips
   everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
