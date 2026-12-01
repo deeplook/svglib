@@ -3502,7 +3502,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         gr = Group()
         self.applyStyleOnShape(path, node)
 
-        if path.operators[-1] != _CLOSEPATH:
+        if path.operators and path.operators[-1] != _CLOSEPATH:
             unclosed_subpath_pointers.append(len(path.operators))
 
         if unclosed_subpath_pointers and path.fillColor is not None:

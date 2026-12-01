@@ -66,6 +66,10 @@
 - A `<polygon>` or a `<polyline>` with an odd number of coordinates is now drawn
   without the last one, as in browsers, with a warning. The whole shape was left
   out, also from a `<clipPath>`, so what it clipped was not clipped (#595).
+- A path is now drawn up to the first command that lacks numbers, as in browsers.
+  Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
+  `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
+  the whole file fail (#596).
 
 ## 2.5.0 (2026-11-27)
 
