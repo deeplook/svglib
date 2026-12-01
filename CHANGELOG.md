@@ -33,6 +33,17 @@
 - A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
   It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
   Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).
+- A gradient fill is now painted with the `fill-opacity` and the `opacity` of its shape,
+  as in browsers. They were ignored, so a shape with `fill="url(#g)" opacity=".5"`,
+  or in a group with an `opacity`, was painted opaque (#585).
+- The `stroke-dashoffset` is now applied, as in browsers: the dashes start that far
+  into their pattern, and a negative offset moves them backwards. It was ignored, so
+  a path with `stroke-dasharray="80" stroke-dashoffset="80"`, which animated icons
+  use to hide a line until it is drawn, was drawn in full (#586).
+- Numbers that only a sign or a decimal point separates are now read in the
+  `points` of a `<polygon>` or a `<polyline>` and in a `transform`, as in browsers.
+  `points="10-10 90-10 50 80"` raised `ValueError`, so the whole file could not be
+  converted, and a `transform="translate(50-5)"` was ignored with a warning (#587).
 
 ## 2.5.0 (2026-11-27)
 
