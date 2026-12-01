@@ -3299,6 +3299,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             nums: list[float]
             op, nums = normPath[i : i + 2]  # type: ignore
 
+            if lastop in ("Z", "z") and op not in ("m", "M", "Z", "z"):
+                # The next subpath starts where the closed one started
+                path.moveTo(*subpath_start)
+
             if op in ("m", "M") and i > 0 and path.operators[-1] != _CLOSEPATH:
                 unclosed_subpath_pointers.append(len(path.operators))
 

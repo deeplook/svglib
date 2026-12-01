@@ -23,6 +23,34 @@ from tests.utils import (
 class TestPaths:
     """Testing path-related code."""
 
+    @pytest.mark.parametrize(
+        "command,end",
+        [
+            ("l 20 20", (30, 30)),
+            ("h 5", (15, 10)),
+            ("v 5", (10, 15)),
+            ("H 50", (50, 10)),
+            ("V 50", (10, 50)),
+            ("c 0 10 10 10 10 0", (20, 10)),
+            ("s 10 10 10 0", (20, 10)),
+            ("q 5 10 10 0", (20, 10)),
+            ("t 10 0", (20, 10)),
+            ("a 5 5 0 0 1 10 0", (20, 10)),
+        ],
+    )
+    def test_command_after_closepath(self, command, end):
+        """It starts at the start of the closed subpath, not at its last point."""
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node(
+            f'<path fill="none" d="M10 10 L30 10 30 30 z {command}"/>'
+        )
+        # the last item is the path itself, after the copy that only fills it
+        path = converter.convertPath(node).contents[-1]
+        assert path.points[-2:] == pytest.approx(end)
+        closed_at = path.operators.index(_CLOSEPATH)
+        assert path.operators[closed_at + 1] == _MOVETO
+        assert path.points[6:8] == [10, 10]
+
     @pytest.mark.parametrize("command", ["A", "a"])
     @pytest.mark.parametrize(
         "parameters",
