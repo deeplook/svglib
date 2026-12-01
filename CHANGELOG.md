@@ -56,6 +56,8 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
+  as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
 - A `<path>` whose data does not start with a moveto is now not drawn, as in
   browsers, with a warning, and a `<clipPath>` with only such paths clips
   everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
