@@ -101,6 +101,7 @@ from .utils import (
     flatten_path,
     normalise_svg_path,
     place_glyphs_on_path,
+    separate_numbers,
 )
 
 # SVG user units are px; ReportLab works in points.  1 px = 0.75 pt (96 dpi / 72 dpi).
@@ -748,7 +749,7 @@ class AttributeConverter:
             bi, bj = brackets[i], brackets[i + 1]
             subline = line[bi + 1 : bj]
             subline = subline.strip()
-            subline = subline.replace(",", " ")
+            subline = separate_numbers(subline.replace(",", " "))
             subline = re.sub(r"[ \t\r\n]+", ",", subline)
             try:
                 if "," in subline:
@@ -1466,10 +1467,12 @@ class LinearGradientShape(DirectDraw):
         positions: list[float],
         extend: bool = True,
         transform: Optional[tuple[float, ...]] = None,
+        alpha: float = 1.0,
     ) -> None:
         """Store the clip shape, gradient axis, colours and stop positions.
 
         The axis is in the space that ``transform``, if any, maps to the user space.
+        The gradient is painted with the opacity ``alpha``.
         """
         self._clip_shape = clip_shape
         self._x0, self._y0 = x0, y0
@@ -1478,6 +1481,7 @@ class LinearGradientShape(DirectDraw):
         self._positions = positions
         self._extend = extend
         self._transform = transform
+        self._alpha = alpha
 
     def drawDirectly(self, renderer: Any) -> None:
         """Paint the linear gradient into the clipped region on the PDF canvas."""
@@ -1487,6 +1491,7 @@ class LinearGradientShape(DirectDraw):
             canvas.clipPath(pdfPath, fill=1, stroke=0)
             if self._transform:
                 canvas.transform(*self._transform)
+            canvas.setFillAlpha(self._alpha)
             canvas.linearGradient(
                 self._x0,
                 self._y0,
@@ -1516,11 +1521,12 @@ class RadialGradientShape(DirectDraw):
         positions: list[float],
         extend: bool = True,
         transform: Optional[tuple[float, ...]] = None,
+        alpha: float = 1.0,
     ) -> None:
         """Store the clip shape, centre, radius, colours and stop positions.
 
         The centre is in the space that ``transform``, if any, maps to the user
-        space.
+        space. The gradient is painted with the opacity ``alpha``.
         """
         self._clip_shape = clip_shape
         self._cx, self._cy, self._r = cx, cy, r
@@ -1528,6 +1534,7 @@ class RadialGradientShape(DirectDraw):
         self._positions = positions
         self._extend = extend
         self._transform = transform
+        self._alpha = alpha
 
     def drawDirectly(self, renderer: Any) -> None:
         """Paint the radial gradient into the clipped region on the PDF canvas."""
@@ -1537,6 +1544,7 @@ class RadialGradientShape(DirectDraw):
             canvas.clipPath(pdfPath, fill=1, stroke=0)
             if self._transform:
                 canvas.transform(*self._transform)
+            canvas.setFillAlpha(self._alpha)
             canvas.radialGradient(
                 self._cx,
                 self._cy,
@@ -1641,6 +1649,7 @@ class SvgRenderer:
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
+        self._empty_non_invertible_groups(main_group)
         main_group.translate(0 - view_box.x, -view_box.height - view_box.y)
 
         width, height = self.shape_converter.convert_length_attrs(
@@ -1649,6 +1658,22 @@ class SvgRenderer:
         drawing = Drawing(width * PX_TO_PT, height * PX_TO_PT)
         drawing.add(main_group)
         return drawing
+
+    @staticmethod
+    def _empty_non_invertible_groups(root: Group) -> None:
+        """Remove the content of the groups with a transform like ``scale(0)``.
+
+        An element with such a transform is not rendered, and ReportLab raises
+        ZeroDivisionError when it inverts the matrix while drawing.
+        """
+        pending = [root]
+        while pending:
+            group = pending.pop()
+            a, b, c, d = group.transform[:4]
+            if a * d - b * c == 0:
+                group.contents = []
+                group.transform = (1, 0, 0, 1, 0, 0)
+            pending.extend(item for item in group.contents if isinstance(item, Group))
 
     def renderNode(self, node: NodeTracker, parent: Optional[Group] = None) -> None:
         """Render a single SVG node and add it to a parent group.
@@ -1958,6 +1983,9 @@ class SvgRenderer:
         if not stops:
             return item
 
+        # The fill-opacity and the opacity of the shape
+        alpha = getattr(clip_shape, "fillOpacity", None)
+        alpha = 1.0 if alpha is None else alpha
         positions = [s[0] for s in stops]
         rl_colors = [s[1] for s in stops]
         spread = grad_def.get("spreadMethod", "pad").strip()
@@ -2077,7 +2105,15 @@ class SvgRenderer:
                             y1 + last * dy,
                         )
             grad_shape: DirectDraw = LinearGradientShape(
-                clip_shape, x1, y1, x2, y2, rl_colors, positions, transform=matrix
+                clip_shape,
+                x1,
+                y1,
+                x2,
+                y2,
+                rl_colors,
+                positions,
+                transform=matrix,
+                alpha=alpha,
             )
         else:
             cx = grad_def.get("cx", 0.5)
@@ -2098,7 +2134,14 @@ class SvgRenderer:
                     repeat_stops(0, last)
                     r *= last
             grad_shape = RadialGradientShape(
-                clip_shape, cx, cy, r, rl_colors, positions, transform=matrix
+                clip_shape,
+                cx,
+                cy,
+                r,
+                rl_colors,
+                positions,
+                transform=matrix,
+                alpha=alpha,
             )
 
         group = Group()
@@ -2989,7 +3032,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3017,7 +3060,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
         points = node.getAttribute("points")
-        points = points.replace(",", " ")
+        points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
         if len(points) % 2 != 0 or not points:
@@ -3257,6 +3300,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             op: str
             nums: list[float]
             op, nums = normPath[i : i + 2]  # type: ignore
+
+            if lastop in ("Z", "z") and op not in ("m", "M", "Z", "z"):
+                # The next subpath starts where the closed one started
+                path.moveTo(*subpath_start)
 
             if op in ("m", "M") and i > 0 and path.operators[-1] != _CLOSEPATH:
                 unclosed_subpath_pointers.append(len(path.operators))
@@ -3584,6 +3631,18 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                             exc_type,
                         )
                     )
+        dash_array = getattr(shape, "strokeDashArray", None)
+        if dash_array and shape.__class__ != String:
+            offset = ac.findAttr(node, "stroke-dashoffset")
+            if offset != "" or not only_explicit:
+                try:
+                    phase = ac.convertDashOffset(_without_important(offset or "0"))
+                except (AttributeError, KeyError, ValueError):
+                    phase = 0
+                # The pattern repeats, and a negative offset moves it backwards.
+                phase %= sum(dash_array)
+                if phase:
+                    shape.strokeDashArray = [phase, dash_array]
         if shape.__class__ == String and not (
             only_explicit and ac.findAttr(node, "font-size") == ""
         ):

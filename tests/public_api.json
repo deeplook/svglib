@@ -233,7 +233,7 @@
     "drawDirectly",
     "getBounds"
    ],
-   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform)"
+   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
   },
   "MAX_USE_CLONED_ELEMENTS": {
    "what": "constant 20000"
@@ -295,7 +295,7 @@
     "drawDirectly",
     "getBounds"
    ],
-   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:cx, POSITIONAL_OR_KEYWORD:cy, POSITIONAL_OR_KEYWORD:r, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform)"
+   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:cx, POSITIONAL_OR_KEYWORD:cy, POSITIONAL_OR_KEYWORD:r, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
   },
   "Rect": {
    "what": "external"
@@ -373,6 +373,7 @@
    "members": [
     "_apply_gradient_fill",
     "_clips_overflow",
+    "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
     "_overflows",
     "_percents_of_viewport",
@@ -611,6 +612,9 @@
   "register_font": {
    "what": "callable(POSITIONAL_OR_KEYWORD:font_name, POSITIONAL_OR_KEYWORD:font_path, POSITIONAL_OR_KEYWORD:weight, POSITIONAL_OR_KEYWORD:style, POSITIONAL_OR_KEYWORD:rlgFontName)"
   },
+  "separate_numbers": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
+  },
   "split_whitespace": {
    "what": "external"
   },
@@ -637,6 +641,9 @@
   "Union": {
    "what": "external"
   },
+  "_ADJACENT_NUMBER_RE": {
+   "what": "external"
+  },
   "_ARC_ARGUMENTS": {
    "what": "constant (re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([01])'), re.compile('[\\\\s,]*([01])'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'))"
   },
@@ -645,6 +652,9 @@
   },
   "_ARC_NUMBER": {
    "what": "constant '[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'"
+  },
+  "_NUMBER_RE": {
+   "what": "external"
   },
   "_PathSegment": {
    "what": "external"
@@ -708,6 +718,9 @@
   },
   "rotate": {
    "what": "external"
+  },
+  "separate_numbers": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },
   "sin": {
    "what": "external"
