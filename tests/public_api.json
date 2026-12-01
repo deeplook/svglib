@@ -488,6 +488,9 @@
   "_MAX_VAR_REPLACEMENTS": {
    "what": "constant 1000"
   },
+  "_URL_FALLBACK_RE": {
+   "what": "external"
+  },
   "_UseExpansionCounter": {
    "bases": [
     "object"
@@ -507,6 +510,9 @@
    ],
    "members": [],
    "what": "class()"
+  },
+  "_clear_fill": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:item)"
   },
   "_clip_to_bounds": {
    "what": "callable(POSITIONAL_OR_KEYWORD:clipping, POSITIONAL_OR_KEYWORD:bounds)"

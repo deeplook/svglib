@@ -48,6 +48,14 @@
   start of the closed subpath, as in browsers. Relative coordinates, and the missing
   coordinate of `H` and `V`, were taken from the last point before the `z`, so the
   rest of the path was drawn in the wrong place (#589).
+- The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
+  end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
+  `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
+  was. This shows in a gradient with no extent, which is painted in the color of
+  its last stop; other gradients are not yet painted with the opacity of their stops (#590).
+- A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
+  browsers. Nothing was painted, even when the gradient existed. The gradient is
+  painted, and the fallback is used for a reference that cannot be found (#591).
 - The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
