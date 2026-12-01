@@ -1,5 +1,6 @@
 """Attribute converters (colors, lengths, transforms), style sheets."""
 
+import io
 import time
 from typing import Any
 
@@ -959,3 +960,26 @@ class TestStyleSheets:
         """
         )
         assert drawing is not None
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect width="5" height="5" style="FILL: red"/>',
+        '<style>rect { Fill: red }</style><rect width="5" height="5"/>',
+        '<rect width="5" height="5" style="fill: blue; FILL: red"/>',
+        '<g style="--Main: red">'
+        '<rect width="5" height="5" style="FILL: var(--Main)"/></g>',
+    ],
+)
+def test_css_property_names_in_any_case(svg):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">{svg}'
+            "</svg>".encode()
+        )
+    )
+    rect = drawing.contents[0].contents[0]
+    while hasattr(rect, "contents"):
+        rect = rect.contents[0]
+    assert rect.fillColor.hexval() == "0xff0000"

@@ -488,10 +488,13 @@ def _parse_declarations(content: Any) -> dict[str, str]:
 
     Uses tinycss2 rather than splitting on ":" and ";", so values that contain
     those characters, such as ``url(http://...)`` or a data URL, stay intact.
-    Malformed declarations are skipped.
+    Malformed declarations are skipped. Property names are lowercased, as CSS
+    ignores their case, except for custom properties such as ``--Color``.
     """
     return {
-        decl.name: tinycss2.serialize(decl.value).strip()
+        decl.name if decl.name.startswith("--") else decl.lower_name: (
+            tinycss2.serialize(decl.value).strip()
+        )
         for decl in tinycss2.parse_declaration_list(
             content, skip_comments=True, skip_whitespace=True
         )
