@@ -70,6 +70,9 @@
   Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
   `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
   the whole file fail (#596).
+- `rgb()` and `hsl()` colors are now read in the CSS Color 4 syntax, such as
+  `rgb(255 0 0 / 50%)`, with an alpha in percent, and with or without the `a` of
+  `rgba()`. Such a color could not be read, so the shape was not painted with it.
 
 ## 2.5.0 (2026-11-27)
 

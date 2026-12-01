@@ -411,6 +411,8 @@ class _VarExpansion:
         self.resolved: dict[tuple[int, str], Optional[str]] = {}
 
 
+# rgb(), rgba(), hsl() and hsla(), without the "a" in the first group
+_RGB_HSL_RE = re.compile(r"(rgb|hsl)a?\((.*)\)")
 # An hsl() hue may have an angle unit (CSS Color 4 §7); ReportLab only reads numbers.
 _HSL_HUE_ANGLE_RE = re.compile(
     r"(hsla?\(\s*)([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(deg|grad|rad|turn)"
@@ -1095,9 +1097,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         else:
             # Should handle pcmyk|cmyk|rgb|hsl values (including 'a' for alpha)
             color = colors.cssParse(
-                _HSL_HUE_ANGLE_RE.sub(
-                    lambda m: m[1] + f"{float(m[2]) * _DEGREES_PER_ANGLE_UNIT[m[3]]:g}",
-                    keyword,
+                _legacy_color_function(
+                    _HSL_HUE_ANGLE_RE.sub(
+                        lambda m: (
+                            m[1] + f"{float(m[2]) * _DEGREES_PER_ANGLE_UNIT[m[3]]:g}"
+                        ),
+                        keyword,
+                    )
                 )
             )
             if color is None and keyword in _CSS_NAMED_COLORS:
@@ -4025,6 +4031,39 @@ def _oklab_color(keyword: str) -> Optional[colors.Color]:
     if lightness in (0.0, 1.0):
         return colors.Color(lightness, lightness, lightness, opacity)
     return colors.Color(*(srgb(channel) for channel in linear), opacity)
+
+
+def _legacy_color_function(keyword: str) -> str:
+    """Write an rgb() or hsl() color the way that ReportLab can read it.
+
+    CSS Color 4 allows spaces between the three values, with the alpha after a
+    "/", an alpha in any of the two forms, and rgb() or rgba() with or without
+    an alpha. ReportLab needs commas, a number as the alpha, and the "a" only
+    with an alpha. Any other value is returned as it is.
+    https://www.w3.org/TR/css-color-4/#rgb-functions
+    """
+    match = _RGB_HSL_RE.fullmatch(keyword)
+    if match is None:
+        return keyword
+    function, body = match.groups()
+    if "," in body:
+        parts = [part.strip() for part in body.split(",")]
+    else:
+        values, slash, alpha = body.partition("/")
+        parts = values.split()
+        if len(parts) != 3:
+            return keyword
+        if slash:
+            parts.append(alpha.strip())
+    if len(parts) == 4:
+        alpha = parts[3]
+        try:
+            opacity = float(alpha[:-1]) / 100 if alpha.endswith("%") else float(alpha)
+        except ValueError:
+            return keyword
+        parts[3] = f"{min(max(opacity, 0.0), 1.0):g}"
+        function += "a"
+    return f"{function}({','.join(parts)})"
 
 
 def _hwb_color(keyword: str) -> Optional[colors.Color]:

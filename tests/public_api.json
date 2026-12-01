@@ -487,6 +487,9 @@
   "_MAX_VAR_REPLACEMENTS": {
    "what": "constant 1000"
   },
+  "_RGB_HSL_RE": {
+   "what": "external"
+  },
   "_URL_FALLBACK_RE": {
    "what": "external"
   },
@@ -542,6 +545,9 @@
   },
   "_is_inside_text_path": {
    "what": "callable(POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:text_node)"
+  },
+  "_legacy_color_function": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
   },
   "_oklab_color": {
    "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
