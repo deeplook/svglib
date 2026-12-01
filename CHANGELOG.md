@@ -27,6 +27,9 @@
   `height`, which are 100% of the viewport by default, with the `x` and `y` of the
   `viewBox` and its `preserveAspectRatio`, as in browsers. The `viewBox` was ignored,
   so the symbol was drawn at its own size and an icon sprite was not scaled (#583).
+- A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
+  browsers. Nothing was painted, even when the gradient existed. The gradient is
+  painted, and the fallback is used for a reference that cannot be found.
 - A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
   It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
   Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).

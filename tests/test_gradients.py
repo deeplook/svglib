@@ -107,6 +107,52 @@ class TestGradients:
         assert grad["stops"][2][0] == 1.0
 
     @pytest.mark.parametrize(
+        "paint,expected",
+        [
+            pytest.param("url(#no) blue", colors.blue, id="color"),
+            pytest.param("url('#no') #00f", colors.blue, id="quoted"),
+            pytest.param("url(#no)  rgb(0, 0, 255)", colors.blue, id="rgb"),
+            pytest.param("url(#no) currentColor", colors.red, id="currentColor"),
+            pytest.param("url(#no) none", None, id="none"),
+            pytest.param("url(#no)", None, id="no-fallback"),
+        ],
+    )
+    @pytest.mark.parametrize("attribute", ["fill", "stroke"])
+    def test_paint_fallback_of_a_missing_reference(self, attribute, paint, expected):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" '
+            f'color="red"><rect width="9" height="9" {attribute}="{paint}"/></svg>'
+        )
+        [rect] = drawing.contents[0].contents
+        color = rect.fillColor if attribute == "fill" else rect.strokeColor
+        if expected is None:
+            assert color is None
+        else:
+            assert (color.red, color.green, color.blue) == (
+                expected.red,
+                expected.green,
+                expected.blue,
+            )
+
+    @pytest.mark.parametrize("paint", ["url(#g1) blue", "url(#g1) none"])
+    def test_gradient_with_a_fallback_is_painted(self, paint):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<linearGradient id="g1"><stop offset="0" stop-color="red"/>'
+            '<stop offset="1" stop-color="lime"/></linearGradient>'
+            f'<rect width="9" height="9" fill="{paint}"/></svg>'
+        )
+
+        def shapes(item):
+            yield item
+            for child in getattr(item, "contents", []):
+                yield from shapes(child)
+
+        found = list(shapes(drawing))
+        assert any(isinstance(item, LinearGradientShape) for item in found)
+        assert all(item.fillColor is None for item in found if isinstance(item, Rect))
+
+    @pytest.mark.parametrize(
         "before_defs, in_defs, after_defs",
         [
             pytest.param("", "{css}", "", id="style-in-defs"),

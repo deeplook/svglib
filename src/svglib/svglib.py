@@ -1326,6 +1326,11 @@ class ExternalSVG:
 
 _BEZIER_KAPPA = 0.5523  # cubic bezier constant for circle approximation
 
+# A paint with a fallback: a url() followed by a color or "none"
+_URL_FALLBACK_RE = re.compile(
+    r"""(url\(\s*(?:"[^"]*"|'[^']*'|[^)"'\s]*)\s*\))\s+(\S.*)""", re.IGNORECASE
+)
+
 # Match values: url(#name), url('#name'), url("#name"), url( "#name" )
 _GRADIENT_URL_RE = re.compile(r"""url\(\s*(['"]?)#([^'"]+?)\1\s*\)""")
 
@@ -1749,11 +1754,19 @@ class SvgRenderer:
             visibility = self.attrConverter.findAttr(node, "visibility")
             if item and display != "none" and visibility not in ("hidden", "collapse"):
                 fill_val = self.attrConverter.findAttr(node, "fill")
-                m = _GRADIENT_URL_RE.fullmatch(fill_val.strip()) if fill_val else None
+                m = None
+                if fill_val:
+                    fill_val = fill_val.strip()
+                    # the reference can be followed by a fallback color
+                    fallback = _URL_FALLBACK_RE.match(fill_val)
+                    reference = fallback.group(1) if fallback else fill_val
+                    m = _GRADIENT_URL_RE.fullmatch(reference)
                 if m:
                     grad_id = m.group(2)
                     grad_def = self._resolve_gradient(grad_id)
                     if grad_def is not None:
+                        # the gradient replaces a fallback color
+                        _clear_fill(item)
                         item = self._apply_gradient_fill(item, grad_def)
                 parent.add(item)
         else:
@@ -2885,6 +2898,15 @@ class SvgShapeConverter:
         return [key[7:].lower() for key in dir(cls) if key.startswith("convert")]
 
 
+def _clear_fill(item: Any) -> None:
+    """Remove the fill of a shape, or of all the shapes in a group."""
+    if isinstance(item, Group):
+        for child in item.contents:
+            _clear_fill(child)
+    elif getattr(item, "fillColor", None) is not None:
+        item.fillColor = None
+
+
 def _without_important(value: Any) -> Any:
     """A style value without its !important flag."""
     if isinstance(value, str):
@@ -3581,6 +3603,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         else:
                             svgAttrValue = defaults[index]  # type: ignore
                     svgAttrValue = _without_important(svgAttrValue)
+                    if isinstance(svgAttrValue, str):
+                        # In "url(#id) blue" the color is painted if the
+                        # reference cannot be, and a gradient replaces it later
+                        fallback = _URL_FALLBACK_RE.match(svgAttrValue.strip())
+                        if fallback:
+                            svgAttrValue = fallback.group(2)
                     # CSS keywords are case-insensitive: "currentcolor", "CurrentColor".
                     if (
                         isinstance(svgAttrValue, str)
