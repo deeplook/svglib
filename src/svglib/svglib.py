@@ -3074,9 +3074,11 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
     def convertEllipse(self, node: Any) -> Ellipse:
         """Convert an SVG <ellipse> element to a ReportLab Ellipse."""
-        cx, cy, rx, ry = self.convert_length_attrs(node, "cx", "cy", "rx", "ry")
-        width, height = rx, ry
-        return Ellipse(cx, cy, width, height)
+        # A radius that is missing is the other one (SVG 2)
+        rx_name = "rx" if node.getAttribute("rx") else "ry"
+        ry_name = "ry" if node.getAttribute("ry") else "rx"
+        cx, cy, rx, ry = self.convert_length_attrs(node, "cx", "cy", rx_name, ry_name)
+        return Ellipse(cx, cy, rx, ry)
 
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""

@@ -56,6 +56,8 @@
 - A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
   browsers. Nothing was painted, even when the gradient existed. The gradient is
   painted, and the fallback is used for a reference that cannot be found (#591).
+- An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
+  as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
 - The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
