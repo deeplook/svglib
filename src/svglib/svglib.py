@@ -3033,8 +3033,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
-        if len(points) % 2 != 0 or not points:
-            # Odd number of coordinates or no coordinates, invalid polyline
+        if len(points) % 2:
+            # The points are drawn up to the error, so without the unpaired one
+            logger.warning("Ignoring the last coordinate of an odd number of points")
+            points.pop()
+        if not points:
+            # No coordinates, invalid polyline
             return None
 
         nudge_points(points)
@@ -3061,8 +3065,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
-        if len(points) % 2 != 0 or not points:
-            # Odd number of coordinates or no coordinates, invalid polygon
+        if len(points) % 2:
+            # The points are drawn up to the error, so without the unpaired one
+            logger.warning("Ignoring the last coordinate of an odd number of points")
+            points.pop()
+        if not points:
+            # No coordinates, invalid polygon
             return None
         nudge_points(points)
         shape = Polygon(points)

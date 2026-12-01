@@ -110,7 +110,13 @@ class TestPolylineNode:
             '<polyline fill="none" stroke="#000000" points="10,50,10,50,10" />'
         )
         polyline = converter.convertPolyline(node)
-        assert polyline is None
+        # the unpaired last coordinate is left out; the first one can be nudged
+        assert polyline.points == pytest.approx([10, 50, 10, 50], abs=0.1)
+
+    def test_single_coordinate(self):
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node('<polyline points="10" />')
+        assert converter.convertPolyline(node) is None
 
 
 @pytest.mark.parametrize("name", ["polygon", "polyline"])
@@ -166,4 +172,10 @@ class TestPolygonNode:
             '<polygon fill="none" stroke="#000000" points="10,50,10,50,10" />'
         )
         polygon = converter.convertPolygon(node)
-        assert polygon is None
+        # the unpaired last coordinate is left out; the first one can be nudged
+        assert polygon.points == pytest.approx([10, 50, 10, 50], abs=0.1)
+
+    def test_single_coordinate(self):
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node('<polygon points="10" />')
+        assert converter.convertPolygon(node) is None

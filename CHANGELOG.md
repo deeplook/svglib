@@ -48,6 +48,9 @@
   start of the closed subpath, as in browsers. Relative coordinates, and the missing
   coordinate of `H` and `V`, were taken from the last point before the `z`, so the
   rest of the path was drawn in the wrong place (#589).
+- A `<polygon>` or a `<polyline>` with an odd number of coordinates is now drawn
+  without the last one, as in browsers, with a warning. The whole shape was left
+  out, also from a `<clipPath>`, so what it clipped was not clipped.
 
 ## 2.5.0 (2026-11-27)
 
