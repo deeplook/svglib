@@ -70,10 +70,14 @@
   Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
   `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
   the whole file fail (#596).
+- An invalid length of a shape, an image or an `<svg>`, such as `width="abc"` or
+  `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
+  raised `ValueError`, so one such value made the whole file fail. Units are now
+  read in any case, such as `100Q` or `40PX`, which raised it too (#597).
 - The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
-  asked for.
+  asked for (#594).
 
 ## 2.5.0 (2026-11-27)
 
