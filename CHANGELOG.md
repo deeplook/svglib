@@ -53,6 +53,9 @@
   `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
   was. This shows in a gradient with no extent, which is painted in the color of
   its last stop; other gradients are not yet painted with the opacity of their stops (#590).
+- A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
+  browsers. Nothing was painted, even when the gradient existed. The gradient is
+  painted, and the fallback is used for a reference that cannot be found (#591).
 
 ## 2.5.0 (2026-11-27)
 
