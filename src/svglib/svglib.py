@@ -2229,6 +2229,8 @@ class SvgRenderer:
                 valid_nodes = ["path", "rect", "circle", "ellipse", "polygon"]
                 if child_name in valid_nodes:
                     item = self.shape_converter.convertShape(child_name, child)
+                    if item is None:
+                        continue
 
                     # The transform will be applied in the get_shape_from_group
                     if isinstance(item, Group):
@@ -2268,7 +2270,11 @@ class SvgRenderer:
         found_shapes: list[Path] = []
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
-            if not any(True for _ in self.definitions[ref].iter_children()):
+            if all(
+                node_name(child) == "path"
+                and not _starts_with_moveto(child.getAttribute("d") or "")
+                for child in self.definitions[ref].iter_children()
+            ):
                 # A <clipPath> without any shape clips everything away. ReportLab
                 # ignores a clipping path without points, so use one without area.
                 nothing = ClippingPath()
@@ -2927,6 +2933,11 @@ def _clear_fill(item: Any) -> None:
         item.fillColor = None
 
 
+def _starts_with_moveto(path_data: str) -> bool:
+    """Tell whether path data starts with a moveto, without which it is not drawn."""
+    return path_data.lstrip().startswith(("M", "m"))
+
+
 def _without_important(value: Any) -> Any:
     """A style value without its !important flag."""
     if isinstance(value, str):
@@ -3059,8 +3070,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
-        if len(points) % 2 != 0 or not points:
-            # Odd number of coordinates or no coordinates, invalid polyline
+        if len(points) % 2:
+            # The points are drawn up to the error, so without the unpaired one
+            logger.warning("Ignoring the last coordinate of an odd number of points")
+            points.pop()
+        if not points:
+            # No coordinates, invalid polyline
             return None
 
         nudge_points(points)
@@ -3087,8 +3102,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         points = separate_numbers(points.replace(",", " "))
         points = points.split()
         points = list(map(self.attrConverter.convertLength, points))
-        if len(points) % 2 != 0 or not points:
-            # Odd number of coordinates or no coordinates, invalid polygon
+        if len(points) % 2:
+            # The points are drawn up to the error, so without the unpaired one
+            logger.warning("Ignoring the last coordinate of an odd number of points")
+            points.pop()
+        if not points:
+            # No coordinates, invalid polygon
             return None
         nudge_points(points)
         shape = Polygon(points)
@@ -3310,6 +3329,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         """Convert an SVG <path> element to a ReportLab Path."""
         d = node.get("d")
         if not d:
+            return None
+        if not _starts_with_moveto(d):
+            # Path data starts with a moveto; without one nothing is drawn
+            logger.warning("Ignoring a path that does not start with a moveto")
             return None
         normPath = normalise_svg_path(d)
         path = Path()

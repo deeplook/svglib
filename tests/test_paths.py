@@ -23,8 +23,57 @@ from tests.utils import (
 )
 
 
+def _walk(node):
+    yield node
+    for child in getattr(node, "contents", []):
+        yield from _walk(child)
+
+
 class TestPaths:
     """Testing path-related code."""
+
+    @pytest.mark.parametrize(
+        "path_data",
+        [
+            "L10 10 H90",
+            "10 10 L20 20",
+            ",M10 10 L20 20",
+            "Z",
+            "z M10 10 L20 20",
+            "H5",
+            "A 5 5 0 0 1 10 10",
+            "none",
+        ],
+    )
+    def test_path_without_a_first_moveto_is_not_drawn(self, path_data):
+        drawing = drawing_from_svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <path d="%s"/><rect width="10" height="10"/></svg>"""
+            % path_data
+        )
+
+        assert drawing.getBounds() == (0, 67.5, 7.5, 75)
+
+    def test_path_with_whitespace_before_the_moveto_is_drawn(self):
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node('<path d=" \t\n m10 10 h20"/>')
+
+        assert converter.convertPath(node) is not None
+
+    @pytest.mark.parametrize(
+        "content",
+        ['<path d="L10 10 H90 V90 Z"/>', "<path/>", '<path d="10 10"/><path d="Z"/>'],
+    )
+    def test_clip_path_with_only_paths_not_drawn_clips_everything(self, content):
+        drawing = drawing_from_svg(
+            """<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <clipPath id="c">%s</clipPath>
+            <rect width="100" height="100" clip-path="url(#c)"/></svg>"""
+            % content
+        )
+
+        clips = [item for item in _walk(drawing) if isinstance(item, ClippingPath)]
+        assert [clip.points for clip in clips] == [[0, 0]]
 
     @pytest.mark.parametrize(
         "command,end",
