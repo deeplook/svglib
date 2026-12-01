@@ -207,18 +207,32 @@ def normalise_svg_path(attr: str) -> list[Union[str, list[float]]]:
     result: list[Union[str, list[float]]] = []
     groups = re.split("([achlmqstvz])", attr.strip(), flags=re.I)
     op = ""
+    expects_numbers = False
     for item in groups:
         if item.strip() == "":
             continue
         if item in op_keys:
+            if expects_numbers:  # the command before has none
+                break
             op = item
+            expects_numbers = ops[op] > 0
             if ops[op] == 0:  # Z, z
                 result.extend([op, []])
         else:
+            if op and ops[op] == 0:  # nothing can follow Z, z
+                break
             if op.lower() == "a":
-                result.extend(split_arc_values(op, item))
+                parsed = split_arc_values(op, item)
             else:
-                result.extend(split_floats(op, ops[op], item))
+                parsed = split_floats(op, ops[op], item)
+            # A command that lacks numbers ends the path, as in browsers
+            incomplete = not parsed or len(cast(list, parsed[-1])) < ops[op]
+            if incomplete:
+                del parsed[-2:]
+            result.extend(parsed)
+            if incomplete:
+                break
+            expects_numbers = False
             op = cast(str, result[-2])  # Remember last op
 
     return result
