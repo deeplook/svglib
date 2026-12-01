@@ -19,10 +19,6 @@
 - The `x` and `y` of the `viewBox` of a nested `<svg>` are now the corner of its
   viewport, as in browsers. They were ignored, so a nested `<svg viewBox="10 10 30 30">`
   drew its content shifted by that amount (#581).
-- A command that follows `z` in a path, other than `m` or `M`, now starts at the
-  start of the closed subpath, as in browsers. Relative coordinates, and the missing
-  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
-  rest of the path was drawn in the wrong place.
 - The content of a nested `<svg>` that is outside of its viewport is no longer drawn,
   as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
   rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
@@ -48,6 +44,10 @@
 - An element with a transform that cannot be inverted, such as `scale(0)`, is now
   left out, as in browsers. The conversion succeeded, but drawing the result raised
   `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
+- A command that follows `z` in a path, other than `m` or `M`, now starts at the
+  start of the closed subpath, as in browsers. Relative coordinates, and the missing
+  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
+  rest of the path was drawn in the wrong place (#589).
 
 ## 2.5.0 (2026-11-27)
 
