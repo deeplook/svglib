@@ -19,6 +19,10 @@
 - The `x` and `y` of the `viewBox` of a nested `<svg>` are now the corner of its
   viewport, as in browsers. They were ignored, so a nested `<svg viewBox="10 10 30 30">`
   drew its content shifted by that amount (#581).
+- A command that follows `z` in a path, other than `m` or `M`, now starts at the
+  start of the closed subpath, as in browsers. Relative coordinates, and the missing
+  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
+  rest of the path was drawn in the wrong place.
 - The content of a nested `<svg>` that is outside of its viewport is no longer drawn,
   as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
   rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
@@ -30,10 +34,13 @@
 - A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
   It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
   Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).
-- A command that follows `z` in a path, other than `m` or `M`, now starts at the
-  start of the closed subpath, as in browsers. Relative coordinates, and the missing
-  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
-  rest of the path was drawn in the wrong place.
+- A gradient fill is now painted with the `fill-opacity` and the `opacity` of its shape,
+  as in browsers. They were ignored, so a shape with `fill="url(#g)" opacity=".5"`,
+  or in a group with an `opacity`, was painted opaque (#585).
+- The `stroke-dashoffset` is now applied, as in browsers: the dashes start that far
+  into their pattern, and a negative offset moves them backwards. It was ignored, so
+  a path with `stroke-dasharray="80" stroke-dashoffset="80"`, which animated icons
+  use to hide a line until it is drawn, was drawn in full (#586).
 
 ## 2.5.0 (2026-11-27)
 
