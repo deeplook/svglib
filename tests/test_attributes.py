@@ -966,7 +966,7 @@ def _drawing_of(svg):
     return svglib.svg2rlg(
         io.BytesIO(
             f'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">{svg}'
-            "</svg>".encode()
+            b"</svg>"
         )
     )
 
