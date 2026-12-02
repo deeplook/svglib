@@ -984,6 +984,7 @@ def test_rgb_and_hsl_in_the_css_color_4_syntax(value, expected):
         expected, abs=0.005
     )
 
+
 def _drawing_of(svg):
     return svglib.svg2rlg(
         io.BytesIO(
