@@ -12,7 +12,9 @@ from reportlab.graphics.shapes import (
 from reportlab.lib import colors
 
 from svglib import svglib
+from svglib.svglib import ClippingPath
 from tests.utils import (
+    drawing_from_svg,
     minimal_svg_node,
 )
 
@@ -234,3 +236,55 @@ def test_invalid_length_does_not_stop_the_conversion(element, caplog):
 def test_length_units_in_any_case(upper, lower):
     converter = svglib.Svg2RlgAttributeConverter()
     assert converter.convertLength(upper) == converter.convertLength(lower)
+
+
+class TestNegativeSize:
+    @pytest.mark.parametrize(
+        "shape",
+        [
+            '<rect width="-40" height="40"/>',
+            '<rect width="40" height="-40"/>',
+            '<circle cx="50" cy="50" r="-30"/>',
+            '<ellipse cx="50" cy="50" rx="-30" ry="-20"/>',
+            '<ellipse cx="50" cy="50" rx="-30"/>',
+        ],
+    )
+    def test_shape_with_a_negative_size_is_not_drawn(self, shape):
+        drawing = drawing_from_svg(f'<svg width="100" height="100">{shape}</svg>')
+        assert drawing.contents[0].contents == []
+
+    @pytest.mark.parametrize(
+        "shape",
+        ['<rect width="-40" height="40"/>', '<circle cx="50" cy="50" r="-30"/>'],
+    )
+    def test_clippath_with_only_such_a_shape_clips_everything(self, shape):
+        drawing = drawing_from_svg(
+            f"""<svg width="100" height="100">
+              <clipPath id="c">{shape}</clipPath>
+              <rect width="100" height="100" clip-path="url(#c)"/>
+            </svg>"""
+        )
+        clip = drawing.contents[0].contents[0].contents[0]
+        assert isinstance(clip, ClippingPath)
+        assert clip.points == [0, 0]
+
+    @pytest.mark.parametrize(
+        "radii, expected",
+        [('rx="-10"', (0, 0)), ('rx="-10" ry="20"', (20, 20))],
+    )
+    def test_negative_radius_of_a_rect_is_ignored(self, radii, expected):
+        drawing = drawing_from_svg(
+            f"""<svg width="100" height="100">
+              <rect width="60" height="60" {radii}/>
+            </svg>"""
+        )
+        rect = drawing.contents[0].contents[0]
+        assert (rect.rx, rect.ry) == expected
+
+    @pytest.mark.parametrize("radii", ['rx="-30" ry="20"', 'rx="20" ry="-30"'])
+    def test_negative_radius_of_an_ellipse_is_the_other_one(self, radii):
+        drawing = drawing_from_svg(
+            f'<svg width="100" height="100"><ellipse cx="50" cy="50" {radii}/></svg>'
+        )
+        ellipse = drawing.contents[0].contents[0]
+        assert (ellipse.rx, ellipse.ry) == (20, 20)

@@ -963,6 +963,27 @@ class TestStyleSheets:
 
 
 @pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("rgb(255 0 0)", (1, 0, 0, 1)),
+        ("rgb(100% 0% 0%)", (1, 0, 0, 1)),
+        ("rgb(255 0 0 / 50%)", (1, 0, 0, 0.5)),
+        ("rgba(255 0 0 / 0.25)", (1, 0, 0, 0.25)),
+        ("RGB( 255  0  0 / 2 )", (1, 0, 0, 1)),
+        ("rgb(255, 0, 0, 0.5)", (1, 0, 0, 0.5)),
+        ("rgba(255, 0, 0, 50%)", (1, 0, 0, 0.5)),
+        ("rgba(255, 0, 0)", (1, 0, 0, 1)),
+        ("hsl(120 100% 25%)", (0, 0.5, 0, 1)),
+        ("hsl(0.5turn 100% 50% / 50%)", (0, 1, 1, 0.5)),
+        ("hsla(120, 100%, 25%, 50%)", (0, 0.5, 0, 0.5)),
+    ],
+)
+def test_rgb_and_hsl_in_the_css_color_4_syntax(value, expected):
+    color = svglib.Svg2RlgAttributeConverter().convertColor(value)
+    assert (color.red, color.green, color.blue, color.alpha) == pytest.approx(
+        expected, abs=0.005
+    )
+
     "svg",
     [
         '<rect width="5" height="5" style="FILL: red"/>',
