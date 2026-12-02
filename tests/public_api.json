@@ -376,6 +376,7 @@
     "_clips_overflow",
     "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
+    "_is_shape_in_error",
     "_overflows",
     "_percents_of_viewport",
     "_render_svg_in_image",

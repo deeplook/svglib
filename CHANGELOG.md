@@ -84,6 +84,10 @@
 - `rgb()` and `hsl()` colors are now read in the CSS Color 4 syntax, such as
   `rgb(255 0 0 / 50%)`, with an alpha in percent, and with or without the `a` of
   `rgba()`. Such a color could not be read, so the shape was not painted with it (#599).
+- A `<rect>`, `<circle>` or `<ellipse>` with a negative size is now not drawn, as
+  in browsers, with a warning, and a `<clipPath>` with only such shapes clips
+  everything away. It was drawn. A negative `rx` or `ry` of a `<rect>` or an
+  `<ellipse>` is now ignored, as if it was missing (#600).
 
 ## 2.5.0 (2026-11-27)
 
