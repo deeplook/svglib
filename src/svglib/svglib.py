@@ -1845,9 +1845,7 @@ class SvgRenderer:
             except ValueError:
                 return None
 
-        href = node.attrib.get("{http://www.w3.org/1999/xlink}href") or node.attrib.get(
-            "href", ""
-        )
+        href = _href_of(node)
         href_id = href.lstrip("#") if href.startswith("#") else None
 
         # Collect stop elements (direct children with tag "stop")
@@ -2395,10 +2393,7 @@ class SvgRenderer:
             - A PIL Image object for raster images.
             - None if the target cannot be resolved.
         """
-        # Bare 'href' was introduced in SVG 2.
-        xlink_href = node.attrib.get(
-            "{http://www.w3.org/1999/xlink}href"
-        ) or node.attrib.get("href")
+        xlink_href = _href_of(node)
         if not xlink_href:
             return None
 
@@ -2415,6 +2410,8 @@ class SvgRenderer:
             )
 
         # From here, we can assume this is a path.
+        iri: Optional[str]
+        fragment: Optional[str]
         if "#" in xlink_href:
             iri, fragment = xlink_href.split("#", 1)
         else:
@@ -2975,6 +2972,17 @@ def _clear_fill(item: Any) -> None:
         item.fillColor = None
 
 
+def _href_of(node: Any) -> str:
+    """Return the link of a node, from 'href' or else from 'xlink:href'.
+
+    SVG 2 replaced 'xlink:href' with 'href', which wins when a node has both.
+    """
+    href = node.attrib.get("href")
+    if href is None:
+        href = node.attrib.get("{http://www.w3.org/1999/xlink}href", "")
+    return href
+
+
 def _starts_with_moveto(path_data: str) -> bool:
     """Tell whether path data starts with a moveto, without which it is not drawn."""
     return path_data.lstrip().startswith(("M", "m"))
@@ -3341,9 +3349,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         """
         attrConv = self.attrConverter
         gr = Group()
-        href = path_node.attrib.get(
-            "{http://www.w3.org/1999/xlink}href"
-        ) or path_node.attrib.get("href", "")
+        href = _href_of(path_node)
         # Only paths of the same document are followed.
         target = self.definitions.get(href[1:]) if href.startswith("#") else None
         if target is None or node_name(target) != "path":
