@@ -81,6 +81,10 @@
 - Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
   drawn, as in browsers. Hidden text keeps its space, and text that is not
   displayed takes none. Both were drawn like any other text (#598).
+- `!important` is now honoured in CSS, as in browsers. It was ignored, so the last
+  declaration of a property won, and the `style` attribute always won over a style
+  sheet. An important declaration is no longer replaced by a later one that is not
+  important, and an important rule of a style sheet wins over the `style` attribute.
 
 ## 2.5.0 (2026-11-27)
 
