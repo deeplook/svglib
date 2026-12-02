@@ -81,6 +81,9 @@
 - Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
   drawn, as in browsers. Hidden text keeps its space, and text that is not
   displayed takes none. Both were drawn like any other text (#598).
+- `rgb()` and `hsl()` colors are now read in the CSS Color 4 syntax, such as
+  `rgb(255 0 0 / 50%)`, with an alpha in percent, and with or without the `a` of
+  `rgba()`. Such a color could not be read, so the shape was not painted with it (#599).
 
 ## 2.5.0 (2026-11-27)
 
