@@ -94,6 +94,10 @@
 - A child of a `<switch>` with an empty `requiredExtensions` or `systemLanguage`
   is now skipped, as the SVG spec says and browsers do. It was drawn instead of
   the child after it (#602).
+- An invalid `font-size`, such as `font-size="abc"` or `"12 px"`, is now ignored
+  with a warning, and the size of the parent is used, as in browsers. It raised
+  `ValueError`, so one such value in a text, in an ancestor of a text or in the
+  root `<svg>` made the whole file fail (#604).
 
 ## 2.5.0 (2026-11-27)
 

@@ -997,9 +997,14 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             parent_size = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
         if not value or value == "inherit":
             return parent_size
-        if value.endswith("%"):
-            return float(value[:-1]) / 100 * parent_size
-        return cast(float, self.convertLength(value, em_base=parent_size))
+        try:
+            if value.endswith("%"):
+                return float(value[:-1]) / 100 * parent_size
+            return cast(float, self.convertLength(value, em_base=parent_size))
+        except ValueError:
+            # An invalid value is ignored, as in browsers: the size is inherited
+            logger.warning("Ignoring invalid font-size %r", value)
+            return parent_size
 
     def convertLengthList(self, svgAttr: str) -> list[Union[float, list[float]]]:
         """Convert a space-separated list of lengths into a list of floats."""
@@ -1618,7 +1623,11 @@ class SvgRenderer:
         """Resolve and store the root font-size, used to convert rem units."""
         fs_str = self.attrConverter.findAttr(root_node, "font-size")
         if fs_str:
-            fs_px = self.attrConverter.convertLength(fs_str)
+            try:
+                fs_px = self.attrConverter.convertLength(fs_str)
+            except ValueError:
+                logger.warning("Ignoring invalid font-size %r", fs_str)
+                return
             if fs_px:
                 self.attrConverter.root_font_size = float(fs_px)  # type: ignore[arg-type]
 
