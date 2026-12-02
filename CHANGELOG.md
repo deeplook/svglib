@@ -88,6 +88,10 @@
   in browsers, with a warning, and a `<clipPath>` with only such shapes clips
   everything away. It was drawn. A negative `rx` or `ry` of a `<rect>` or an
   `<ellipse>` is now ignored, as if it was missing (#600).
+- An invalid `font-size`, such as `font-size="abc"` or `"12 px"`, is now ignored
+  with a warning, and the size of the parent is used, as in browsers. It raised
+  `ValueError`, so one such value in a text, in an ancestor of a text or in the
+  root `<svg>` made the whole file fail.
 
 ## 2.5.0 (2026-11-27)
 
