@@ -88,6 +88,9 @@
   in browsers, with a warning, and a `<clipPath>` with only such shapes clips
   everything away. It was drawn. A negative `rx` or `ry` of a `<rect>` or an
   `<ellipse>` is now ignored, as if it was missing (#600).
+- An element with both `href` and `xlink:href` now uses `href`, as SVG 2 says and
+  browsers do. `xlink:href` was used, so a `<use>`, an `<image>`, a `<textPath>`
+  or a gradient with both could show the old target (#601).
 - `!important` is now honoured in CSS, as in browsers. It was ignored, so the last
   declaration of a property won, and the `style` attribute always won over a style
   sheet. An important declaration is no longer replaced by a later one that is not
