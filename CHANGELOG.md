@@ -78,6 +78,9 @@
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
   asked for (#594).
+- Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
+  drawn, as in browsers. Hidden text keeps its space, and text that is not
+  displayed takes none. Both were drawn like any other text (#598).
 - An element with both `href` and `xlink:href` now uses `href`, as SVG 2 says and
   browsers do. `xlink:href` was used, so a `<use>`, an `<image>`, a `<textPath>`
   or a gradient with both could show the old target.

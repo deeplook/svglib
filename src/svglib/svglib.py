@@ -2174,13 +2174,7 @@ class SvgRenderer:
         Returns:
             The display value, or an empty string if it is not set.
         """
-        display = node.getAttribute("display")
-        style = node.getAttribute("style")
-        if style:
-            display = self.attrConverter.parseMultiAttributes(style).get(
-                "display", display
-            )
-        return display.strip()
+        return _display_of(node, self.attrConverter)
 
     def get_clippath(self, node: NodeTracker) -> Optional[Any]:
         """Get the clipping path object referenced by a node's 'clip-path' attribute.
@@ -3182,6 +3176,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         y: list[float]
         x, y = self.convert_length_attrs(node, "x", "y", em_base=fs)  # type: ignore
         for subnode, text, is_tail in iter_text_node(node, preserve_space):
+            # Text with display="none" is not drawn and takes no space
+            if self._is_text_not_displayed(subnode, node):
+                continue
             if not is_tail and node_name(subnode) == "textPath":
                 gr.add(self.convertTextPath(subnode, node, preserve_space))
             if _is_inside_text_path(subnode, node):
@@ -3233,6 +3230,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     float, attrConv.convertLength(baseLineShift_raw, em_base=fs)
                 )
 
+            # Hidden text is not drawn, but it still takes its space
+            visibility = attrConv.findAttr(subnode, "visibility")
+            hidden = visibility in ("hidden", "collapse")
+
             # User units, like the x coordinates these widths are added to.
             frag_lengths.append(stringWidth(text, ff, fs))
 
@@ -3269,7 +3270,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     self.applyStyleOnShape(shape, node)
                     if node_name(subnode) == "tspan":
                         self.applyStyleOnShape(shape, subnode)
-                    gr.add(shape)
+                    if not hidden:
+                        gr.add(shape)
                     last_x = new_x
                     last_y = new_y
                     last_char = char
@@ -3280,11 +3282,21 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 self.applyStyleOnShape(shape, node)
                 if node_name(subnode) == "tspan":
                     self.applyStyleOnShape(shape, subnode)
-                gr.add(shape)
+                if not hidden:
+                    gr.add(shape)
 
         gr.scale(1, -1)
 
         return gr
+
+    def _is_text_not_displayed(self, node: Any, text_node: Any) -> bool:
+        """Tell whether a node in a <text>, or one around it, has display="none"."""
+        while node is not None and node is not text_node:
+            self.attrConverter._applyStyleRules(node)
+            if _display_of(node, self.attrConverter) == "none":
+                return True
+            node = node.parent
+        return False
 
     def convertTextPath(
         self, path_node: Any, text_node: Any, preserve_space: bool
@@ -4144,6 +4156,15 @@ def node_name(node: Any) -> Optional[str]:
         return cast(str, node.tag.split("}")[-1])
     except AttributeError:
         return None
+
+
+def _display_of(node: Any, attr_converter: Any) -> str:
+    """Return the 'display' value of a node, from its attribute or its style."""
+    display = node.getAttribute("display")
+    style = node.getAttribute("style")
+    if style:
+        display = attr_converter.parseMultiAttributes(style).get("display", display)
+    return display.strip()
 
 
 def _is_inside_text_path(node: Any, text_node: Any) -> bool:

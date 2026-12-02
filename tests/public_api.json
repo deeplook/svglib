@@ -348,6 +348,7 @@
     "SvgShapeConverter"
    ],
    "members": [
+    "_is_text_not_displayed",
     "applyStyleOnShape",
     "applyTransformOnGroup",
     "convertCircle",
@@ -522,6 +523,9 @@
   },
   "_default_language": {
    "what": "callable()"
+  },
+  "_display_of": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:attr_converter)"
   },
   "_expand_font_shorthand": {
    "what": "callable(POSITIONAL_OR_KEYWORD:declarations)"
