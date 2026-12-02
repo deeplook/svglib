@@ -224,7 +224,10 @@ class TestSwitchNode:
     @pytest.mark.parametrize(
         "condition", ['requiredExtensions=""', 'systemLanguage=""']
     )
-    def test_empty_condition_is_false(self, condition):
+    @pytest.mark.parametrize("language", ["en_US", ""])
+    def test_empty_condition_is_false(self, condition, language, monkeypatch):
+        # an empty language is what svglib gets when the system language is unknown
+        monkeypatch.setattr(svglib, "_default_language", lambda: language)
         drawing = drawing_from_svg(
             f"""<svg width="100" height="100"><switch>
               <rect {condition} width="20" height="20"/>

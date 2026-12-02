@@ -2734,7 +2734,7 @@ class SvgRenderer:
             sys_language = child.attrib.get("systemLanguage")
             if sys_language is not None:
                 tags = [t.strip() for t in sys_language.split(",")]
-                if not any(t == sys_lang or t == sys_lang_prefix for t in tags):
+                if not any(t and t in (sys_lang, sys_lang_prefix) for t in tags):
                     continue
             # This child's conditions are satisfied — render it
             gr = Group()
