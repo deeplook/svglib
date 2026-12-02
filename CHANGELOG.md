@@ -78,6 +78,9 @@
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
   asked for (#594).
+- Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
+  drawn, as in browsers. Hidden text keeps its space, and text that is not
+  displayed takes none. Both were drawn like any other text (#598).
 - CSS property names are now read in any case, as in browsers, in a `style`
   attribute and in a style sheet. `style="FILL: red"` was ignored. The names of
   custom properties, such as `--Color`, still depend on their case.
