@@ -984,6 +984,8 @@ def test_rgb_and_hsl_in_the_css_color_4_syntax(value, expected):
         expected, abs=0.005
     )
 
+
+@pytest.mark.parametrize(
     "svg",
     [
         '<rect width="5" height="5" style="FILL: red"/>',
