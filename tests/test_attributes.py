@@ -999,7 +999,7 @@ def test_css_property_names_in_any_case(svg):
     drawing = svglib.svg2rlg(
         io.BytesIO(
             f'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">{svg}'
-            "</svg>".encode()
+            b"</svg>"
         )
     )
     rect = drawing.contents[0].contents[0]
