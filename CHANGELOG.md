@@ -91,6 +91,9 @@
 - An element with both `href` and `xlink:href` now uses `href`, as SVG 2 says and
   browsers do. `xlink:href` was used, so a `<use>`, an `<image>`, a `<textPath>`
   or a gradient with both could show the old target (#601).
+- A child of a `<switch>` with an empty `requiredExtensions` or `systemLanguage`
+  is now skipped, as the SVG spec says and browsers do. It was drawn instead of
+  the child after it (#602).
 
 ## 2.5.0 (2026-11-27)
 
