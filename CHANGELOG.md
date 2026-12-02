@@ -78,6 +78,9 @@
   those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
   without a size filled the whole viewport instead of the size that the `<use>`
   asked for (#594).
+- Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
+  drawn, as in browsers. Hidden text keeps its space, and text that is not
+  displayed takes none. Both were drawn like any other text (#598).
 - A `<rect>`, `<circle>` or `<ellipse>` with a negative size is now not drawn, as
   in browsers, with a warning, and a `<clipPath>` with only such shapes clips
   everything away. It was drawn. A negative `rx` or `ry` of a `<rect>` or an
