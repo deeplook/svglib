@@ -335,6 +335,7 @@
     "convertLineCap",
     "convertLineJoin",
     "convertOpacity",
+    "convertStrokeWidth",
     "findFontSize",
     "findOpacity",
     "identity_color_converter",
