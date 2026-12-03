@@ -565,6 +565,9 @@
   "_parse_declarations": {
    "what": "callable(POSITIONAL_OR_KEYWORD:content)"
   },
+  "_parse_declarations_with_importance": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:content)"
+  },
   "_parse_font_shorthand": {
    "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },

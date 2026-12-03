@@ -105,6 +105,10 @@
 - A `<polygon>` or a `<polyline>` with a value in `points` that is not a number,
   such as `points="10 20 30 40 abc 50 60"`, is now drawn up to that value, as in
   browsers, with a warning. It raised `ValueError`, so the whole file failed (#607).
+- `!important` is now honoured in CSS, as in browsers. It was ignored, so the last
+  declaration of a property won, and the `style` attribute always won over a style
+  sheet. An important declaration is no longer replaced by a later one that is not
+  important, and an important rule of a style sheet wins over the `style` attribute (#603).
 
 ## 2.5.0 (2026-11-27)
 

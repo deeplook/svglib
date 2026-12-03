@@ -1,5 +1,6 @@
 """Attribute converters (colors, lengths, transforms), style sheets."""
 
+import io
 import time
 from typing import Any
 
@@ -1007,3 +1008,64 @@ def test_rgb_and_hsl_in_the_css_color_4_syntax(value, expected):
     assert (color.red, color.green, color.blue, color.alpha) == pytest.approx(
         expected, abs=0.005
     )
+
+
+def _drawing_of(svg):
+    return svglib.svg2rlg(
+        io.BytesIO(
+            (
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">{svg}'
+                "</svg>"
+            ).encode()
+        )
+    )
+
+
+def _leaf_shapes(node):
+    for item in node.contents:
+        if hasattr(item, "contents"):
+            yield from _leaf_shapes(item)
+        else:
+            yield item
+
+
+RECT = '<rect width="5" height="5"'
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        # inside a style attribute
+        f'{RECT} style="fill: red !important; fill: blue"/>',
+        f'{RECT} style="fill: blue; fill: red !important"/>',
+        f'{RECT} style="fill: red ! important; fill: blue"/>',
+        f'{RECT} style="fill: red !IMPORTANT; fill: blue"/>',
+        # inside a rule
+        f"<style>rect {{ fill: red !important; fill: blue }}</style>{RECT}/>",
+        # a style sheet wins over the style attribute, and over a later rule
+        (f'<style>rect {{ fill: red !important }}</style>{RECT} style="fill: blue"/>'),
+        f"<style>rect {{ fill: red !important }} rect {{ fill: blue }}</style>{RECT}/>",
+        (
+            "<style>#a { fill: blue } rect { fill: red !important }</style>"
+            f'{RECT} id="a"/>'
+        ),
+        # the style attribute wins over a style sheet if it is important
+        (f'<style>rect {{ fill: blue }}</style>{RECT} style="fill: red !important"/>'),
+        (
+            "<style>rect { fill: blue !important }</style>"
+            f'{RECT} style="fill: red !important"/>'
+        ),
+    ],
+)
+def test_important_declaration_wins(svg):
+    shape = next(_leaf_shapes(_drawing_of(svg)))
+    assert shape.fillColor.hexval() == "0xff0000"
+
+
+def test_important_display_of_a_style_sheet_wins_over_the_style_attribute():
+    svg = (
+        "<style>rect { display: none !important }</style>"
+        f'{RECT} style="display: inline"/><circle r="2" fill="lime"/>'
+    )
+    shapes = list(_leaf_shapes(_drawing_of(svg)))
+    assert [type(shape).__name__ for shape in shapes] == ["Circle"]
