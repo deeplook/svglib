@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- A negative `stroke-width` is now ignored, as in browsers: the value of the parent
+  or 1 is used. It was kept as it was, and PDF does not allow a negative line width.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).

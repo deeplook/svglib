@@ -1,5 +1,6 @@
 """Attribute converters (colors, lengths, transforms), style sheets."""
 
+import io
 import time
 from typing import Any
 
@@ -492,6 +493,36 @@ class TestLengthAttrConverter:
         assert length == 5
         length = ac.convertLength("1e1%", attr_name="height")
         assert length == 15
+
+    @pytest.mark.parametrize(
+        "svg, expected",
+        [
+            ('<rect width="5" height="5" stroke="red" stroke-width="-2"/>', 1),
+            (
+                '<g stroke-width="3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                3,
+            ),
+            (
+                '<rect width="5" height="5" stroke="red" style="stroke-width: -2"/>',
+                1,
+            ),
+            ('<rect width="5" height="5" stroke="red" stroke-width="2"/>', 2),
+        ],
+    )
+    def test_negative_stroke_width_is_ignored(self, svg, expected):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                (
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                    f"{svg}</svg>"
+                ).encode()
+            )
+        )
+        shape = drawing.contents[0].contents[0]
+        while hasattr(shape, "contents"):
+            shape = shape.contents[0]
+        assert shape.strokeWidth == expected
 
     def test_length_list_conversion(self):
         "Test length list attribute conversion."
