@@ -515,9 +515,17 @@ class CSSMatcher(cssselect2.Matcher):
         )
 
         for rule in rules:
-            if not rule.prelude or rule.type == "at-rule":
+            if rule.type != "qualified-rule" or not rule.prelude:
                 continue
-            selectors = cssselect2.compile_selector_list(rule.prelude)
+            try:
+                selectors = cssselect2.compile_selector_list(rule.prelude)
+            except cssselect2.SelectorError:
+                # A rule with an invalid selector is skipped, as in browsers
+                logger.warning(
+                    "Ignoring a CSS rule with an invalid selector: %s",
+                    tinycss2.serialize(rule.prelude).strip(),
+                )
+                continue
             selector_string = tinycss2.serialize(rule.prelude)
             content_dict = _expand_font_shorthand(_parse_declarations(rule.content))
             payload = (selector_string, content_dict)

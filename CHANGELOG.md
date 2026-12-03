@@ -98,6 +98,10 @@
   with a warning, and the size of the parent is used, as in browsers. It raised
   `ValueError`, so one such value in a text, in an ancestor of a text or in the
   root `<svg>` made the whole file fail (#604).
+- A rule of a style sheet with an invalid selector, such as `svg|rect` with an
+  undefined namespace prefix, or one that cannot be parsed is now skipped with a
+  warning, as in browsers, and the other rules still apply. Such a rule raised
+  `SelectorError` or `AttributeError`, so it made the whole file fail.
 
 ## 2.5.0 (2026-11-27)
 
