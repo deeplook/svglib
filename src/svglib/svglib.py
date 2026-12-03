@@ -1000,9 +1000,14 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             parent_size = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
         if not value or value == "inherit":
             return parent_size
-        if value.endswith("%"):
-            return float(value[:-1]) / 100 * parent_size
-        return cast(float, self.convertLength(value, em_base=parent_size))
+        try:
+            if value.endswith("%"):
+                return float(value[:-1]) / 100 * parent_size
+            return cast(float, self.convertLength(value, em_base=parent_size))
+        except ValueError:
+            # An invalid value is ignored, as in browsers: the size is inherited
+            logger.warning("Ignoring invalid font-size %r", value)
+            return parent_size
 
     def convertLengthList(self, svgAttr: str) -> list[Union[float, list[float]]]:
         """Convert a space-separated list of lengths into a list of floats."""
@@ -1621,7 +1626,11 @@ class SvgRenderer:
         """Resolve and store the root font-size, used to convert rem units."""
         fs_str = self.attrConverter.findAttr(root_node, "font-size")
         if fs_str:
-            fs_px = self.attrConverter.convertLength(fs_str)
+            try:
+                fs_px = self.attrConverter.convertLength(fs_str)
+            except ValueError:
+                logger.warning("Ignoring invalid font-size %r", fs_str)
+                return
             if fs_px:
                 self.attrConverter.root_font_size = float(fs_px)  # type: ignore[arg-type]
 
@@ -2733,8 +2742,9 @@ class SvgRenderer:
         sys_lang_prefix = sys_lang.split("_")[0]
 
         for child in node:
-            # requiredExtensions: svglib supports no external extensions
-            if child.attrib.get("requiredExtensions"):
+            # requiredExtensions: svglib supports no external extensions, and an
+            # empty value is false too
+            if child.attrib.get("requiredExtensions") is not None:
                 continue
             # requiredFeatures: all listed features must be supported
             required = child.attrib.get("requiredFeatures", "")
@@ -2743,10 +2753,11 @@ class SvgRenderer:
                 if not all(f.lower() in SUPPORTED_SVG_FEATURES for f in features):
                     continue
             # systemLanguage: at least one tag must match the system locale
-            sys_language = child.attrib.get("systemLanguage", "")
-            if sys_language:
+            # An empty value is false: it matches no language
+            sys_language = child.attrib.get("systemLanguage")
+            if sys_language is not None:
                 tags = [t.strip() for t in sys_language.split(",")]
-                if not any(t == sys_lang or t == sys_lang_prefix for t in tags):
+                if not any(t and t in (sys_lang, sys_lang_prefix) for t in tags):
                     continue
             # This child's conditions are satisfied — render it
             gr = Group()

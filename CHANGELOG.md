@@ -91,6 +91,13 @@
 - An element with both `href` and `xlink:href` now uses `href`, as SVG 2 says and
   browsers do. `xlink:href` was used, so a `<use>`, an `<image>`, a `<textPath>`
   or a gradient with both could show the old target (#601).
+- A child of a `<switch>` with an empty `requiredExtensions` or `systemLanguage`
+  is now skipped, as the SVG spec says and browsers do. It was drawn instead of
+  the child after it (#602).
+- An invalid `font-size`, such as `font-size="abc"` or `"12 px"`, is now ignored
+  with a warning, and the size of the parent is used, as in browsers. It raised
+  `ValueError`, so one such value in a text, in an ancestor of a text or in the
+  root `<svg>` made the whole file fail (#604).
 - CSS property names are now read in any case, as in browsers, in a `style`
   attribute and in a style sheet. `style="FILL: red"` was ignored. The names of
   custom properties, such as `--Color`, still depend on their case.
