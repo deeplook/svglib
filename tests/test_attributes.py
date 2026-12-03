@@ -992,7 +992,7 @@ def test_rgb_and_hsl_in_the_css_color_4_syntax(value, expected):
         '<style>rect { Fill: red }</style><rect width="5" height="5"/>',
         '<rect width="5" height="5" style="fill: blue; FILL: red"/>',
         '<g style="--Main: red">'
-        '<rect width="5" height="5" style="FILL: var(--Main)"/></g>',
+        + '<rect width="5" height="5" style="FILL: var(--Main)"/></g>',
     ],
 )
 def test_css_property_names_in_any_case(svg):
