@@ -1069,3 +1069,20 @@ def test_important_display_of_a_style_sheet_wins_over_the_style_attribute():
     )
     shapes = list(_leaf_shapes(_drawing_of(svg)))
     assert [type(shape).__name__ for shape in shapes] == ["Circle"]
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect width="5" height="5" style="FILL: red"/>',
+        '<style>rect { Fill: red }</style><rect width="5" height="5"/>',
+        '<rect width="5" height="5" style="fill: blue; FILL: red"/>',
+        '<g style="--Main: red">'
+        + '<rect width="5" height="5" style="FILL: var(--Main)"/></g>',
+        f'{RECT} style="FILL: red !important; fill: blue"/>',
+        f'<style>rect {{ Fill: red !IMPORTANT }}</style>{RECT} style="fill: blue"/>',
+    ],
+)
+def test_css_property_names_in_any_case(svg):
+    shape = next(_leaf_shapes(_drawing_of(svg)))
+    assert shape.fillColor.hexval() == "0xff0000"

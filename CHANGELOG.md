@@ -109,6 +109,9 @@
   declaration of a property won, and the `style` attribute always won over a style
   sheet. An important declaration is no longer replaced by a later one that is not
   important, and an important rule of a style sheet wins over the `style` attribute (#603).
+- CSS property names are now read in any case, as in browsers, in a `style`
+  attribute and in a style sheet. `style="FILL: red"` was ignored. The names of
+  custom properties, such as `--Color`, still depend on their case (#605).
 
 ## 2.5.0 (2026-11-27)
 

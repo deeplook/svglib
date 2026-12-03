@@ -492,9 +492,11 @@ def _parse_declarations_with_importance(
 
     Uses tinycss2 rather than splitting on ":" and ";", so values that contain
     those characters, such as ``url(http://...)`` or a data URL, stay intact.
-    Malformed declarations are skipped. The names of the ``!important``
-    declarations are returned too: as in CSS, a later declaration of the same
-    property does not replace an important one, unless it is important too.
+    Malformed declarations are skipped. Property names are lowercased, as CSS
+    ignores their case, except for custom properties such as ``--Color``. The
+    names of the ``!important`` declarations are returned too: as in CSS, a later
+    declaration of the same property does not replace an important one, unless it
+    is important too.
     """
     declarations: dict[str, str] = {}
     important: set[str] = set()
@@ -503,11 +505,12 @@ def _parse_declarations_with_importance(
     ):
         if decl.type != "declaration":
             continue
-        if decl.name in important and not decl.important:
+        name = decl.name if decl.name.startswith("--") else decl.lower_name
+        if name in important and not decl.important:
             continue
-        declarations[decl.name] = tinycss2.serialize(decl.value).strip()
+        declarations[name] = tinycss2.serialize(decl.value).strip()
         if decl.important:
-            important.add(decl.name)
+            important.add(name)
     return declarations, important
 
 
