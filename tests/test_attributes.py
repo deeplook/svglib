@@ -961,6 +961,31 @@ class TestStyleSheets:
         )
         assert drawing is not None
 
+    @pytest.mark.parametrize(
+        "bad_rule",
+        [
+            "svg|rect { fill: blue }",
+            "rect:unknown(1) { fill: blue }",
+            "rect > { fill: blue }",
+            "{ fill: blue }",
+        ],
+    )
+    def test_invalid_css_rule_is_skipped(self, bad_rule):
+        """A rule that cannot be parsed is skipped, and the others still apply."""
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">
+              <style>
+                {bad_rule}
+                circle {{ fill: red }}
+              </style>
+              <circle cx="10" cy="10" r="5"/>
+            </svg>
+        """
+        )
+        circle = drawing.contents[0].contents[0]
+        assert circle.fillColor.hexval() == "0xff0000"
+
 
 @pytest.mark.parametrize(
     "value, expected",

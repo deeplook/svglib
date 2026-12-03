@@ -146,6 +146,44 @@ class TestTextNode:
         assert abs(sizes["b"] - 24) < 1e-9
         assert abs(sizes["c"] - 20 / 1.2) < 1e-9
 
+    @pytest.mark.parametrize("value", ["abc", "12 px", "1.2.3", "x%"])
+    def test_invalid_font_size_is_inherited(self, value):
+        """An invalid font size is ignored and the size of the parent is used."""
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+              <g font-size="20">
+                <text x="10" y="50" font-size="{value}">a<tspan
+                      font-size="{value}">b</tspan></text>
+                <g font-size="{value}"><text x="10" y="80">c</text></g>
+              </g>
+            </svg>
+        """
+        )
+        sizes = {}
+
+        def collect(item):
+            if hasattr(item, "contents"):
+                for child in item.contents:
+                    collect(child)
+            else:
+                sizes[item.text] = item.fontSize
+
+        collect(drawing)
+        assert sizes == {"a": 20, "b": 20, "c": 20}
+
+    def test_invalid_font_size_of_the_root_svg(self):
+        drawing = drawing_from_svg(
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"
+                 font-size="abc">
+              <text x="10" y="50" font-size="2rem">a</text>
+            </svg>
+        """
+        )
+        string = drawing.contents[0].contents[0].contents[0]
+        assert string.fontSize == 32
+
     def test_baseline_shift_sources_and_units(self):
         drawing = drawing_from_svg(
             """
