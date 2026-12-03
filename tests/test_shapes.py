@@ -166,6 +166,39 @@ def test_points_without_separators(name, points, expected):
     assert convert(node).points == pytest.approx(expected, abs=0.1)
 
 
+@pytest.mark.parametrize("name", ["polygon", "polyline"])
+@pytest.mark.parametrize(
+    "points,expected",
+    [
+        ("10 20 30 40 abc 50 60", [10, 20, 30, 40]),
+        ("10 20 30 40 50 abc", [10, 20, 30, 40]),
+        ("10 20 30 40 50 60 70 abc 80 90", [10, 20, 30, 40, 50, 60]),
+        ("10 20 abc 30 40", [10, 20]),
+    ],
+)
+def test_points_up_to_an_invalid_value(name, points, expected):
+    """The points are drawn up to the first value that is not a number."""
+    converter = svglib.Svg2RlgShapeConverter(None)
+    node = minimal_svg_node(f'<{name} fill="none" points="{points}" />')
+    convert = {
+        "polygon": converter.convertPolygon,
+        "polyline": converter.convertPolyline,
+    }[name]
+    assert convert(node).points == pytest.approx(expected, abs=0.1)
+
+
+@pytest.mark.parametrize("name", ["polygon", "polyline"])
+@pytest.mark.parametrize("points", ["abc", "a b c d", "abc 10 20", "10 abc"])
+def test_points_without_a_valid_pair(name, points):
+    converter = svglib.Svg2RlgShapeConverter(None)
+    node = minimal_svg_node(f'<{name} fill="none" points="{points}" />')
+    convert = {
+        "polygon": converter.convertPolygon,
+        "polyline": converter.convertPolyline,
+    }[name]
+    assert convert(node) is None
+
+
 @pytest.mark.parametrize(
     "transform,expected",
     [
