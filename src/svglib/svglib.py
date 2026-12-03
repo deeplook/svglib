@@ -2400,14 +2400,20 @@ class SvgRenderer:
         # First handle any raster embedded image data
         match = re.match(r"^data:image/(jpe?g|png);base64", xlink_href)
         if match:
-            image_data = base64.decodebytes(
-                xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
-            )
-            bytes_stream = BytesIO(image_data)
+            try:
+                image_data = base64.decodebytes(
+                    xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
+                )
+                bytes_stream = BytesIO(image_data)
 
-            return _convert_palette_to_rgba(
-                PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
-            )
+                return _convert_palette_to_rgba(
+                    PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
+                )
+            except (ValueError, OSError):
+                # binascii.Error and UnicodeEncodeError are ValueErrors,
+                # PIL.UnidentifiedImageError is an OSError
+                logger.warning("Ignoring an image with invalid data in a data URI.")
+                return None
 
         # From here, we can assume this is a path.
         iri: Optional[str]
