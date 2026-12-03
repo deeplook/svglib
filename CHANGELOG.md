@@ -98,6 +98,9 @@
   with a warning, and the size of the parent is used, as in browsers. It raised
   `ValueError`, so one such value in a text, in an ancestor of a text or in the
   root `<svg>` made the whole file fail (#604).
+- A `<polygon>` or a `<polyline>` with a value in `points` that is not a number,
+  such as `points="10 20 30 40 abc 50 60"`, is now drawn up to that value, as in
+  browsers, with a warning. It raised `ValueError`, so the whole file failed.
 
 ## 2.5.0 (2026-11-27)
 

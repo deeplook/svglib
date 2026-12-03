@@ -3140,12 +3140,24 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 return None
         return Ellipse(cx, cy, rx, ry)
 
+    def _read_points(self, node: Any) -> list[float]:
+        """Read the ``points`` attribute, up to the first value that is invalid."""
+        values = separate_numbers(node.getAttribute("points").replace(",", " "))
+        points = []
+        for value in values.split():
+            try:
+                points.append(cast(float, self.attrConverter.convertLength(value)))
+            except ValueError:
+                # The points are drawn up to the error, as in browsers
+                logger.warning(
+                    "Ignoring the points of %r after an invalid value", value
+                )
+                break
+        return points
+
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
-        points = node.getAttribute("points")
-        points = separate_numbers(points.replace(",", " "))
-        points = points.split()
-        points = list(map(self.attrConverter.convertLength, points))
+        points = self._read_points(node)
         if len(points) % 2:
             # The points are drawn up to the error, so without the unpaired one
             logger.warning("Ignoring the last coordinate of an odd number of points")
@@ -3174,10 +3186,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
-        points = node.getAttribute("points")
-        points = separate_numbers(points.replace(",", " "))
-        points = points.split()
-        points = list(map(self.attrConverter.convertLength, points))
+        points = self._read_points(node)
         if len(points) % 2:
             # The points are drawn up to the error, so without the unpaired one
             logger.warning("Ignoring the last coordinate of an odd number of points")
