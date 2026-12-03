@@ -98,9 +98,20 @@
   with a warning, and the size of the parent is used, as in browsers. It raised
   `ValueError`, so one such value in a text, in an ancestor of a text or in the
   root `<svg>` made the whole file fail (#604).
+- A rule of a style sheet with an invalid selector, such as `svg|rect` with an
+  undefined namespace prefix, or one that cannot be parsed is now skipped with a
+  warning, as in browsers, and the other rules still apply. Such a rule raised
+  `SelectorError` or `AttributeError`, so it made the whole file fail (#606).
+- A `<polygon>` or a `<polyline>` with a value in `points` that is not a number,
+  such as `points="10 20 30 40 abc 50 60"`, is now drawn up to that value, as in
+  browsers, with a warning. It raised `ValueError`, so the whole file failed (#607).
+- `!important` is now honoured in CSS, as in browsers. It was ignored, so the last
+  declaration of a property won, and the `style` attribute always won over a style
+  sheet. An important declaration is no longer replaced by a later one that is not
+  important, and an important rule of a style sheet wins over the `style` attribute (#603).
 - CSS property names are now read in any case, as in browsers, in a `style`
   attribute and in a style sheet. `style="FILL: red"` was ignored. The names of
-  custom properties, such as `--Color`, still depend on their case.
+  custom properties, such as `--Color`, still depend on their case (#605).
 
 ## 2.5.0 (2026-11-27)
 
