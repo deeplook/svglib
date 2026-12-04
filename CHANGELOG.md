@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- An `<image>` with invalid data in its `data:` URI, which is not base64 or not a
+  PNG or JPEG image, is now ignored with a warning. It made the conversion of the
+  whole file fail with an exception.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
