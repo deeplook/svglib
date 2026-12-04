@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- The keywords of `fill-rule`, `stroke-linecap` and `stroke-linejoin` are now read in
+  any case, as in browsers. `stroke-linejoin="ROUND"` was ignored.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).

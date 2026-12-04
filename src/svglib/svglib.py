@@ -1094,7 +1094,7 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             {
                 "nonzero": FILL_NON_ZERO,
                 "evenodd": FILL_EVEN_ODD,
-            }.get(svgAttr, ""),
+            }.get(svgAttr.strip().lower(), ""),
         )
 
     def convertColor(self, svgAttr: str) -> Any:
@@ -1163,11 +1163,11 @@ class Svg2RlgAttributeConverter(AttributeConverter):
 
     def convertLineJoin(self, svgAttr: str) -> int:
         """Convert an SVG stroke-linejoin string to a ReportLab line join."""
-        return {"miter": 0, "round": 1, "bevel": 2}[svgAttr]
+        return {"miter": 0, "round": 1, "bevel": 2}[svgAttr.strip().lower()]
 
     def convertLineCap(self, svgAttr: str) -> int:
         """Convert an SVG stroke-linecap string to a ReportLab line cap."""
-        return {"butt": 0, "round": 1, "square": 2}[svgAttr]
+        return {"butt": 0, "round": 1, "square": 2}[svgAttr.strip().lower()]
 
     def convertDashArray(self, svgAttr: str) -> list[float]:
         """Convert an SVG stroke-dasharray string to a list of dash lengths.
