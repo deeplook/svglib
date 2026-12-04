@@ -947,10 +947,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                     "Unable to resolve percentage unit without knowing the node name"
                 )
                 return float(text[:-1])
-            if attr_name in ("x", "cx", "x1", "x2", "width"):
+            if attr_name in ("x", "cx", "x1", "x2", "width", "rx", "dx"):
                 full = self.main_box.width
-            elif attr_name in ("y", "cy", "y1", "y2", "height"):
+            elif attr_name in ("y", "cy", "y1", "y2", "height", "ry", "dy"):
                 full = self.main_box.height
+            elif attr_name in ("r", "stroke-width"):
+                # the normalized diagonal of the viewport, as the SVG spec says
+                full = math.sqrt((self.main_box.width**2 + self.main_box.height**2) / 2)
             else:
                 logger.error(
                     "Unable to detect if node %r is width or height", attr_name
@@ -1189,6 +1192,10 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if len(flat) % 2 == 1:
             flat = flat * 2
         return flat
+
+    def convertStrokeWidth(self, svgAttr: str) -> Union[float, list[float]]:
+        """Convert an SVG stroke-width string to a length."""
+        return self.convertLength(svgAttr, attr_name="stroke-width")
 
     def convertDashOffset(self, svgAttr: str) -> Union[float, list[float]]:
         """Convert an SVG stroke-dashoffset string to a length."""
@@ -3749,7 +3756,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             (["fill-opacity"], "fillOpacity", "convertOpacity", [1]),
             (["fill-rule"], "fillMode", "convertFillRule", ["nonzero"]),
             (["stroke"], "strokeColor", "convertColor", ["none"]),
-            (["stroke-width"], "strokeWidth", "convertLength", ["1"]),
+            (["stroke-width"], "strokeWidth", "convertStrokeWidth", ["1"]),
             (["stroke-opacity"], "strokeOpacity", "convertOpacity", [1]),
             (["stroke-linejoin"], "strokeLineJoin", "convertLineJoin", ["0"]),
             (["stroke-linecap"], "strokeLineCap", "convertLineCap", ["0"]),
