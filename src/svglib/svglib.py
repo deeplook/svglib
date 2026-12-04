@@ -2406,12 +2406,19 @@ class SvgRenderer:
                 )
                 bytes_stream = BytesIO(image_data)
 
-                return _convert_palette_to_rgba(
-                    PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
-                )
-            except (ValueError, OSError):
+                image = PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
+                if image.format == "PNG":
+                    image.load()  # open() reads the header only
+                return _convert_palette_to_rgba(image)
+            except (
+                ValueError,
+                OSError,
+                SyntaxError,
+                PILImage.DecompressionBombError,
+            ):
                 # binascii.Error and UnicodeEncodeError are ValueErrors,
-                # PIL.UnidentifiedImageError is an OSError
+                # PIL.UnidentifiedImageError is an OSError and Pillow raises
+                # SyntaxError for some broken PNG files
                 logger.warning("Ignoring an image with invalid data in a data URI.")
                 return None
 
