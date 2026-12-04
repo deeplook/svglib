@@ -3858,6 +3858,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     shape.strokeOpacity *= opacity
         if getattr(shape, "fillOpacity", None) is not None and shape.fillColor:
             shape.fillColor.alpha = shape.fillOpacity
+        if (getattr(shape, "strokeWidth", None) or 0) < 0:
+            # A negative stroke-width is invalid, so the value of the parent is used
+            # as in browsers, and PDF does not allow a negative line width
+            parent = getattr(node, "parent", None)
+            inherited = ac.findAttr(parent, "stroke-width") if parent else ""
+            try:
+                width = ac.convertLength(_without_important(inherited or "1"))
+            except ValueError:
+                width = 1
+            logger.warning("Ignoring a negative stroke-width")
+            shape.strokeWidth = width if isinstance(width, float) and width >= 0 else 1
         if getattr(shape, "strokeWidth", None) == 0:
             # Quoting from the PDF 1.7 spec:
             # A line width of 0 denotes the thinnest line that can be rendered at
