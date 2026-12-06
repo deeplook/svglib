@@ -947,10 +947,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                     "Unable to resolve percentage unit without knowing the node name"
                 )
                 return float(text[:-1])
-            if attr_name in ("x", "cx", "x1", "x2", "width"):
+            if attr_name in ("x", "cx", "x1", "x2", "width", "rx", "dx"):
                 full = self.main_box.width
-            elif attr_name in ("y", "cy", "y1", "y2", "height"):
+            elif attr_name in ("y", "cy", "y1", "y2", "height", "ry", "dy"):
                 full = self.main_box.height
+            elif attr_name in ("r", "stroke-width"):
+                # the normalized diagonal of the viewport, as the SVG spec says
+                full = math.sqrt((self.main_box.width**2 + self.main_box.height**2) / 2)
             else:
                 logger.error(
                     "Unable to detect if node %r is width or height", attr_name
@@ -1189,6 +1192,10 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if len(flat) % 2 == 1:
             flat = flat * 2
         return flat
+
+    def convertStrokeWidth(self, svgAttr: str) -> Union[float, list[float]]:
+        """Convert an SVG stroke-width string to a length."""
+        return self.convertLength(svgAttr, attr_name="stroke-width")
 
     def convertDashOffset(self, svgAttr: str) -> Union[float, list[float]]:
         """Convert an SVG stroke-dashoffset string to a length."""
@@ -2444,14 +2451,27 @@ class SvgRenderer:
         # First handle any raster embedded image data
         match = re.match(r"^data:image/(jpe?g|png);base64", xlink_href)
         if match:
-            image_data = base64.decodebytes(
-                xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
-            )
-            bytes_stream = BytesIO(image_data)
+            try:
+                image_data = base64.decodebytes(
+                    xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
+                )
+                bytes_stream = BytesIO(image_data)
 
-            return _convert_palette_to_rgba(
-                PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
-            )
+                image = PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
+                if image.format == "PNG":
+                    image.load()  # open() reads the header only
+                return _convert_palette_to_rgba(image)
+            except (
+                ValueError,
+                OSError,
+                SyntaxError,
+                PILImage.DecompressionBombError,
+            ):
+                # binascii.Error and UnicodeEncodeError are ValueErrors,
+                # PIL.UnidentifiedImageError is an OSError and Pillow raises
+                # SyntaxError for some broken PNG files
+                logger.warning("Ignoring an image with invalid data in a data URI.")
+                return None
 
         # From here, we can assume this is a path.
         iri: Optional[str]
@@ -3173,9 +3193,16 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertEllipse(self, node: Any) -> Optional[Ellipse]:
         """Convert an SVG <ellipse> element to a ReportLab Ellipse."""
         # A radius that is missing is the other one (SVG 2)
-        rx_name = "rx" if node.getAttribute("rx") else "ry"
-        ry_name = "ry" if node.getAttribute("ry") else "rx"
-        cx, cy, rx, ry = self.convert_length_attrs(node, "cx", "cy", rx_name, ry_name)
+        # "auto" is the same as a missing radius
+        given = [
+            name
+            for name in ("rx", "ry")
+            if node.getAttribute(name).strip().lower() not in ("", "auto")
+        ]
+        rx_name = "rx" if "rx" in given else "ry"
+        ry_name = "ry" if "ry" in given else "rx"
+        cx, cy = self.convert_length_attrs(node, "cx", "cy")
+        rx, ry = self.convert_length_attrs(node, rx_name, ry_name) if given else (0, 0)
         if rx < 0 or ry < 0:
             # A negative radius is invalid, so it is as if it was missing
             rx, ry = (ry if rx < 0 else rx), (rx if ry < 0 else ry)
@@ -3749,7 +3776,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             (["fill-opacity"], "fillOpacity", "convertOpacity", [1]),
             (["fill-rule"], "fillMode", "convertFillRule", ["nonzero"]),
             (["stroke"], "strokeColor", "convertColor", ["none"]),
-            (["stroke-width"], "strokeWidth", "convertLength", ["1"]),
+            (["stroke-width"], "strokeWidth", "convertStrokeWidth", ["1"]),
             (["stroke-opacity"], "strokeOpacity", "convertOpacity", [1]),
             (["stroke-linejoin"], "strokeLineJoin", "convertLineJoin", ["0"]),
             (["stroke-linecap"], "strokeLineCap", "convertLineCap", ["0"]),

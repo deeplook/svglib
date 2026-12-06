@@ -1,6 +1,7 @@
 """Attribute converters (colors, lengths, transforms), style sheets."""
 
 import io
+import math
 import time
 from typing import Any
 
@@ -493,6 +494,28 @@ class TestLengthAttrConverter:
         assert length == 5
         length = ac.convertLength("1e1%", attr_name="height")
         assert length == 15
+        # A radius and a stroke-width are a part of the normalized diagonal
+        diagonal = math.sqrt((50**2 + 150**2) / 2)
+        for name in ("r", "stroke-width"):
+            assert ac.convertLength("10%", attr_name=name) == pytest.approx(
+                diagonal / 10
+            )
+        assert ac.convertLength("10%", attr_name="rx") == 5
+        assert ac.convertLength("10%", attr_name="ry") == 15
+
+    def test_percentage_of_radius_and_stroke_width_in_a_drawing(self):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50">'
+                b'<circle cx="50" cy="25" r="10%" stroke="red" stroke-width="5%"/>'
+                b'<rect width="100" height="40" rx="10%" ry="20%"/></svg>'
+            )
+        )
+        circle, rect = drawing.contents[0].contents
+        diagonal = math.sqrt((200**2 + 50**2) / 2)
+        assert circle.r == pytest.approx(diagonal / 10)
+        assert circle.strokeWidth == pytest.approx(diagonal / 20)
+        assert (rect.rx, rect.ry) == pytest.approx((20, 10))
 
     @pytest.mark.parametrize(
         "svg, expected",
@@ -1116,3 +1139,25 @@ def test_important_display_of_a_style_sheet_wins_over_the_style_attribute():
 def test_css_property_names_in_any_case(svg):
     shape = next(_leaf_shapes(_drawing_of(svg)))
     assert shape.fillColor.hexval() == "0xff0000"
+
+
+@pytest.mark.parametrize(
+    "radii, expected",
+    [
+        ('rx="2" ry="auto"', (2, 2)),
+        ('rx="AUTO" ry="3"', (3, 3)),
+        ('rx="auto" ry="auto"', (0, 0)),
+        ('rx="2" ry="3"', (2, 3)),
+    ],
+)
+def test_auto_radius_of_an_ellipse(radii, expected):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                f'<ellipse cx="4" cy="4" {radii}/></svg>'
+            ).encode()
+        )
+    )
+    ellipse = drawing.contents[0].contents[0]
+    assert (ellipse.rx, ellipse.ry) == expected
