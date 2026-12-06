@@ -118,6 +118,14 @@ class TestTextPath:
             # Glyphs starting before the path are dropped.
             assert got == pytest.approx(want[len(want) - len(got) :])
 
+    @pytest.mark.parametrize("offset", ["x", "x%", "1 2", "%"])
+    def test_text_path_invalid_start_offset_is_ignored(self, offset):
+        plain = self._glyphs_on_path(self._text_path())
+        glyphs = self._glyphs_on_path(
+            self._text_path(path_attrs=f'startOffset="{offset}"')
+        )
+        assert [g[1] for g in glyphs] == pytest.approx([g[1] for g in plain])
+
     def test_text_path_anchor(self):
         widths = sum(stringWidth(c, "Helvetica", 10) for c in "abc")
         for anchor, shift in (("start", 0), ("middle", -widths / 2), ("end", -widths)):

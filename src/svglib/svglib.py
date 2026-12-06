@@ -3467,12 +3467,19 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
         advances = [advance for _, advance, _ in glyphs]
         offset_attr = path_node.attrib.get("startOffset", "").strip()
-        if offset_attr.endswith("%"):
-            start = float(offset_attr[:-1]) / 100 * sampler.length
-        elif offset_attr:
-            start = cast(float, attrConv.convertLength(offset_attr))
-        else:
-            start = 0.0
+        start = 0.0
+        try:
+            if offset_attr.endswith("%"):
+                start = float(offset_attr[:-1]) / 100 * sampler.length
+            elif offset_attr:
+                offset = attrConv.convertLength(offset_attr)
+                if isinstance(offset, float):
+                    start = offset
+                else:
+                    raise ValueError(offset_attr)
+        except ValueError:
+            # An invalid offset is ignored, as in browsers
+            logger.warning("Ignoring invalid startOffset=%r", offset_attr)
         anchor = attrConv.findAttr(path_node, "text-anchor")
         if anchor == "middle":
             start -= sum(advances) / 2
