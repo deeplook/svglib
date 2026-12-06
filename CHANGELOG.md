@@ -118,6 +118,8 @@
 - A percentage in `r`, `rx`, `ry` and `stroke-width` is now a part of the viewport, as in
   browsers: `r` and `stroke-width` of the normalized diagonal, `rx` of the width and
   `ry` of the height. The number was used as it was, so `r="10%"` was a radius of 10 (#609).
+- A radius of `auto` on an `<ellipse>` now takes the value of the other radius, as in
+  browsers. It was read as 0, so the ellipse was not visible (#612).
 
 ## 2.5.0 (2026-11-27)
 

@@ -3193,9 +3193,16 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
     def convertEllipse(self, node: Any) -> Optional[Ellipse]:
         """Convert an SVG <ellipse> element to a ReportLab Ellipse."""
         # A radius that is missing is the other one (SVG 2)
-        rx_name = "rx" if node.getAttribute("rx") else "ry"
-        ry_name = "ry" if node.getAttribute("ry") else "rx"
-        cx, cy, rx, ry = self.convert_length_attrs(node, "cx", "cy", rx_name, ry_name)
+        # "auto" is the same as a missing radius
+        given = [
+            name
+            for name in ("rx", "ry")
+            if node.getAttribute(name).strip().lower() not in ("", "auto")
+        ]
+        rx_name = "rx" if "rx" in given else "ry"
+        ry_name = "ry" if "ry" in given else "rx"
+        cx, cy = self.convert_length_attrs(node, "cx", "cy")
+        rx, ry = self.convert_length_attrs(node, rx_name, ry_name) if given else (0, 0)
         if rx < 0 or ry < 0:
             # A negative radius is invalid, so it is as if it was missing
             rx, ry = (ry if rx < 0 else rx), (rx if ry < 0 else ry)
