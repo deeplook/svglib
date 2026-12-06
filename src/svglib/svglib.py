@@ -2451,14 +2451,27 @@ class SvgRenderer:
         # First handle any raster embedded image data
         match = re.match(r"^data:image/(jpe?g|png);base64", xlink_href)
         if match:
-            image_data = base64.decodebytes(
-                xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
-            )
-            bytes_stream = BytesIO(image_data)
+            try:
+                image_data = base64.decodebytes(
+                    xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
+                )
+                bytes_stream = BytesIO(image_data)
 
-            return _convert_palette_to_rgba(
-                PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
-            )
+                image = PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
+                if image.format == "PNG":
+                    image.load()  # open() reads the header only
+                return _convert_palette_to_rgba(image)
+            except (
+                ValueError,
+                OSError,
+                SyntaxError,
+                PILImage.DecompressionBombError,
+            ):
+                # binascii.Error and UnicodeEncodeError are ValueErrors,
+                # PIL.UnidentifiedImageError is an OSError and Pillow raises
+                # SyntaxError for some broken PNG files
+                logger.warning("Ignoring an image with invalid data in a data URI.")
+                return None
 
         # From here, we can assume this is a path.
         iri: Optional[str]
