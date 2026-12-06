@@ -4,8 +4,9 @@ import base64
 from io import BytesIO
 
 import pytest
-from PIL import EpsImagePlugin, UnidentifiedImageError
+from PIL import EpsImagePlugin
 from PIL import Image as PILImage
+from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Group
 
 from svglib.svglib import svg2rlg
@@ -272,6 +273,58 @@ class TestEmbedded:
         assert image.width == 3
         assert image.height == 6
 
+    @pytest.mark.parametrize(
+        "data",
+        [
+            "AAAA",  # valid base64, but not an image
+            "!!!",  # not base64
+            "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAKCAYAAAB8OZQw",  # truncated PNG
+            "\u00e9",  # not ASCII
+        ],
+    )
+    def test_invalid_image_data_is_ignored(self, data):
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:xlink="http://www.w3.org/1999/xlink"
+                 width="5" height="5">
+                <rect width="5" height="5" fill="red"/>
+                <image xlink:href="data:image/png;base64,{data}" width="3"/>
+            </svg>
+        """
+        )
+
+        assert find_image_in_drawing(drawing) is None
+        assert drawing.contents[0].contents[0].fillColor is not None
+
+    @pytest.mark.parametrize("mode", ["RGB", "RGBA", "P"])
+    @pytest.mark.parametrize("damage", ["cut in half", "garbage IDAT", "huge"])
+    def test_damaged_png_is_ignored(self, mode, damage, monkeypatch):
+        buffer = BytesIO()
+        PILImage.effect_noise((32, 32), 64).convert(mode).save(buffer, "PNG")
+        data = buffer.getvalue()
+        if damage == "cut in half":
+            data = data[: len(data) // 2]
+        elif damage == "garbage IDAT":
+            start = data.index(b"IDAT") + 4
+            data = data[:start] + b"\xff" * 20 + data[start + 20 :]
+        else:
+            monkeypatch.setattr(PILImage, "MAX_IMAGE_PIXELS", 100)
+        encoded = base64.b64encode(data).decode("ascii")
+
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:xlink="http://www.w3.org/1999/xlink"
+                 width="5" height="5">
+                <image xlink:href="data:image/png;base64,{encoded}" width="3"/>
+            </svg>
+        """
+        )
+
+        assert find_image_in_drawing(drawing) is None
+        assert renderPDF.drawToString(drawing).startswith(b"%PDF")
+
     def test_image_size_fallback_only_height(self):
         """
         The image size aspect ratio should be preserved. The image is 5px x 10px
@@ -383,8 +436,8 @@ class TestDataUriImageFormats:
             raise AssertionError("Ghostscript must not be run")
 
         monkeypatch.setattr(EpsImagePlugin, "Ghostscript", fail)
-        with pytest.raises(UnidentifiedImageError):
-            drawing_from_svg(self._svg(mime, self.EPS))
+        drawing = drawing_from_svg(self._svg(mime, self.EPS))
+        assert find_image_in_drawing(drawing) is None
 
     @pytest.mark.parametrize(
         "mime, fmt, label",

@@ -112,6 +112,9 @@
 - CSS property names are now read in any case, as in browsers, in a `style`
   attribute and in a style sheet. `style="FILL: red"` was ignored. The names of
   custom properties, such as `--Color`, still depend on their case (#605).
+- An `<image>` with invalid data in its `data:` URI, which is not base64 or not a
+  PNG or JPEG image, is now ignored with a warning. It made the conversion of the
+  whole file fail with an exception (#608).
 
 ## 2.5.0 (2026-11-27)
 
