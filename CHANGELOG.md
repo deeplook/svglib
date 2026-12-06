@@ -115,6 +115,9 @@
 - An `<image>` with invalid data in its `data:` URI, which is not base64 or not a
   PNG or JPEG image, is now ignored with a warning. It made the conversion of the
   whole file fail with an exception (#608).
+- A percentage in `r`, `rx`, `ry` and `stroke-width` is now a part of the viewport, as in
+  browsers: `r` and `stroke-width` of the normalized diagonal, `rx` of the width and
+  `ry` of the height. The number was used as it was, so `r="10%"` was a radius of 10 (#609).
 
 ## 2.5.0 (2026-11-27)
 
