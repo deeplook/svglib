@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- An invalid `baseline-shift`, such as `baseline-shift="x"`, is now ignored, as in
+  browsers. It made the whole conversion fail with a `ValueError`.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).

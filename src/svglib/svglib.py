@@ -3342,13 +3342,22 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 baseLineShift = {"sub": -fs / 2, "super": fs / 2, "baseline": 0}[
                     baseLineShift_raw
                 ]
-            elif baseLineShift_raw.endswith("%"):
-                # A percentage of the line height, which svglib takes as the font size.
-                baseLineShift = float(baseLineShift_raw[:-1]) / 100 * fs
             else:
-                baseLineShift = cast(
-                    float, attrConv.convertLength(baseLineShift_raw, em_base=fs)
-                )
+                try:
+                    if baseLineShift_raw.endswith("%"):
+                        # A percentage of the line height, which svglib takes as the
+                        # font size.
+                        baseLineShift = float(baseLineShift_raw[:-1]) / 100 * fs
+                    else:
+                        shift = attrConv.convertLength(baseLineShift_raw, em_base=fs)
+                        if not isinstance(shift, float):
+                            raise ValueError(baseLineShift_raw)
+                        baseLineShift = shift
+                except ValueError:
+                    # An invalid value is ignored, as in browsers
+                    logger.warning(
+                        "Ignoring invalid baseline-shift=%r", baseLineShift_raw
+                    )
 
             # Hidden text is not drawn, but it still takes its space
             visibility = attrConv.findAttr(subnode, "visibility")
