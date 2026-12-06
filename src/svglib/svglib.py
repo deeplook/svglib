@@ -485,20 +485,38 @@ def _expand_font_shorthand(declarations: dict[str, str]) -> dict[str, str]:
     return expanded
 
 
-def _parse_declarations(content: Any) -> dict[str, str]:
+def _parse_declarations_with_importance(
+    content: Any,
+) -> tuple[dict[str, str], set[str]]:
     """Parse CSS declarations (a style attribute or a rule body) into a dict.
 
     Uses tinycss2 rather than splitting on ":" and ";", so values that contain
     those characters, such as ``url(http://...)`` or a data URL, stay intact.
-    Malformed declarations are skipped.
+    Malformed declarations are skipped. Property names are lowercased, as CSS
+    ignores their case, except for custom properties such as ``--Color``. The
+    names of the ``!important`` declarations are returned too: as in CSS, a later
+    declaration of the same property does not replace an important one, unless it
+    is important too.
     """
-    return {
-        decl.name: tinycss2.serialize(decl.value).strip()
-        for decl in tinycss2.parse_declaration_list(
-            content, skip_comments=True, skip_whitespace=True
-        )
-        if decl.type == "declaration"
-    }
+    declarations: dict[str, str] = {}
+    important: set[str] = set()
+    for decl in tinycss2.parse_declaration_list(
+        content, skip_comments=True, skip_whitespace=True
+    ):
+        if decl.type != "declaration":
+            continue
+        name = decl.name if decl.name.startswith("--") else decl.lower_name
+        if name in important and not decl.important:
+            continue
+        declarations[name] = tinycss2.serialize(decl.value).strip()
+        if decl.important:
+            important.add(name)
+    return declarations, important
+
+
+def _parse_declarations(content: Any) -> dict[str, str]:
+    """Parse CSS declarations into a dict, without their importance."""
+    return _parse_declarations_with_importance(content)[0]
 
 
 class CSSMatcher(cssselect2.Matcher):
@@ -515,12 +533,21 @@ class CSSMatcher(cssselect2.Matcher):
         )
 
         for rule in rules:
-            if not rule.prelude or rule.type == "at-rule":
+            if rule.type != "qualified-rule" or not rule.prelude:
                 continue
-            selectors = cssselect2.compile_selector_list(rule.prelude)
+            try:
+                selectors = cssselect2.compile_selector_list(rule.prelude)
+            except cssselect2.SelectorError:
+                # A rule with an invalid selector is skipped, as in browsers
+                logger.warning(
+                    "Ignoring a CSS rule with an invalid selector: %s",
+                    tinycss2.serialize(rule.prelude).strip(),
+                )
+                continue
             selector_string = tinycss2.serialize(rule.prelude)
-            content_dict = _expand_font_shorthand(_parse_declarations(rule.content))
-            payload = (selector_string, content_dict)
+            declarations, important = _parse_declarations_with_importance(rule.content)
+            content_dict = _expand_font_shorthand(declarations)
+            payload = (selector_string, content_dict, important)
             for selector in selectors:
                 self.add_selector(selector, payload)
 
@@ -561,12 +588,20 @@ class AttributeConverter:
         """Copy CSS rules and the 'style' attribute onto the node's attributes."""
         if not svgNode.attrib.get("__rules_applied", False):
             # Apply global styles...
+            rules_important: set[str] = set()
             if self.css_rules is not None:
-                svgNode.apply_rules(self.css_rules)
+                rules_important = svgNode.apply_rules(self.css_rules)
             # ...and locally defined
             if svgNode.attrib.get("style"):
-                attrs = self.parseMultiAttributes(svgNode.attrib.get("style"))
+                declarations, important = _parse_declarations_with_importance(
+                    svgNode.attrib.get("style")
+                )
+                attrs = _expand_font_shorthand(declarations)
                 for key, val in attrs.items():
+                    # an important rule wins over the style attribute, unless
+                    # that is important too
+                    if key in rules_important and key not in important:
+                        continue
                     # lxml nodes cannot accept attributes starting with '-'
                     if key.startswith("--"):
                         svgNode.attrib[_CUSTOM_PROPERTY_PREFIX + key] = val
@@ -1227,16 +1262,24 @@ class NodeTracker(cssselect2.ElementWrapper):
         """Forward attribute access to the wrapped lxml node."""
         return getattr(self.etree_element, name)
 
-    def apply_rules(self, rules: Any) -> None:
+    def apply_rules(self, rules: Any) -> set[str]:
         """Apply CSS rules to the wrapped node.
 
         Args:
             rules: A CSSMatcher object containing the styles to apply.
+
+        Returns:
+            The names of the properties that an ``!important`` rule has set.
         """
         matches = rules.match(self)
+        important: set[str] = set()
         for match in matches:
-            attr_dict = match[3][1]
+            _, attr_dict, match_important = match[3]
             for attr, val in attr_dict.items():
+                if attr in important and attr not in match_important:
+                    continue
+                if attr in match_important:
+                    important.add(attr)
                 if attr.startswith("--"):
                     # lxml nodes cannot accept attributes starting with '-'
                     attr = _CUSTOM_PROPERTY_PREFIX + attr
@@ -1246,6 +1289,7 @@ class NodeTracker(cssselect2.ElementWrapper):
                     pass
         # Set marker on the node to not apply rules more than once
         self.etree_element.set("__rules_applied", "1")
+        return important
 
 
 class CircularRefError(Exception):
@@ -3153,12 +3197,24 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 return None
         return Ellipse(cx, cy, rx, ry)
 
+    def _read_points(self, node: Any) -> list[float]:
+        """Read the ``points`` attribute, up to the first value that is invalid."""
+        values = separate_numbers(node.getAttribute("points").replace(",", " "))
+        points = []
+        for value in values.split():
+            try:
+                points.append(cast(float, self.attrConverter.convertLength(value)))
+            except ValueError:
+                # The points are drawn up to the error, as in browsers
+                logger.warning(
+                    "Ignoring the points of %r after an invalid value", value
+                )
+                break
+        return points
+
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
-        points = node.getAttribute("points")
-        points = separate_numbers(points.replace(",", " "))
-        points = points.split()
-        points = list(map(self.attrConverter.convertLength, points))
+        points = self._read_points(node)
         if len(points) % 2:
             # The points are drawn up to the error, so without the unpaired one
             logger.warning("Ignoring the last coordinate of an odd number of points")
@@ -3187,10 +3243,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
-        points = node.getAttribute("points")
-        points = separate_numbers(points.replace(",", " "))
-        points = points.split()
-        points = list(map(self.attrConverter.convertLength, points))
+        points = self._read_points(node)
         if len(points) % 2:
             # The points are drawn up to the error, so without the unpaired one
             logger.warning("Ignoring the last coordinate of an odd number of points")
@@ -4246,11 +4299,9 @@ def node_name(node: Any) -> Optional[str]:
 
 def _display_of(node: Any, attr_converter: Any) -> str:
     """Return the 'display' value of a node, from its attribute or its style."""
-    display = node.getAttribute("display")
-    style = node.getAttribute("style")
-    if style:
-        display = attr_converter.parseMultiAttributes(style).get("display", display)
-    return display.strip()
+    # The cascade of the style sheets and the style attribute is in the attributes.
+    attr_converter._applyStyleRules(node)
+    return node.getAttribute("display").strip()
 
 
 def _is_inside_text_path(node: Any, text_node: Any) -> bool:

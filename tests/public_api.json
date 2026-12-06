@@ -349,6 +349,7 @@
    ],
    "members": [
     "_is_text_not_displayed",
+    "_read_points",
     "applyStyleOnShape",
     "applyTransformOnGroup",
     "convertCircle",
@@ -562,6 +563,9 @@
    "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
   },
   "_parse_declarations": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:content)"
+  },
+  "_parse_declarations_with_importance": {
    "what": "callable(POSITIONAL_OR_KEYWORD:content)"
   },
   "_parse_font_shorthand": {
