@@ -631,6 +631,24 @@ class TestPaths:
             clipping = self.find_clipping(drawing)
             assert clipping.fillMode == FILL_EVEN_ODD
 
+    @pytest.mark.parametrize("value", ["EVENODD", " EvenOdd "])
+    def test_clipping_path_fill_rule_in_any_case(self, value):
+        drawing = drawing_from_svg(f"""
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"
+                 width="100" height="50">
+                <defs>
+                    <clipPath id="clip-1">
+                        <rect clip-rule="{value}" height="100" width="100"/>
+                    </clipPath>
+                </defs>
+                <g clip-path="url(#clip-1)">
+                    <path fill="green" d="M 0 0 H 50 V 50 H 0 Z"/>
+                </g>
+            </svg>
+        """)
+
+        assert self.find_clipping(drawing).fillMode == FILL_EVEN_ODD
+
     @pytest.mark.skipif(not has_renderpm_backend(), reason="needs a renderPM backend")
     def test_clipping_path_with_transform_visual(self):
         test_files = [

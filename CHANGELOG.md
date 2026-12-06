@@ -118,8 +118,10 @@
 - A percentage in `r`, `rx`, `ry` and `stroke-width` is now a part of the viewport, as in
   browsers: `r` and `stroke-width` of the normalized diagonal, `rx` of the width and
   `ry` of the height. The number was used as it was, so `r="10%"` was a radius of 10 (#609).
-- The keywords of `fill-rule`, `stroke-linecap` and `stroke-linejoin` are now read in
-  any case, as in browsers. `stroke-linejoin="ROUND"` was ignored (#611).
+- The keywords of `fill-rule`, `clip-rule`, `stroke-linecap` and `stroke-linejoin` are
+  now read in any case, as in browsers. `stroke-linejoin="ROUND"` was ignored (#611).
+- An unknown `fill-rule` keyword is now ignored, as in CSS, so the shape is filled
+  non-zero. It was filled even-odd (#611).
 
 ## 2.5.0 (2026-11-27)
 

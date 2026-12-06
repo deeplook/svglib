@@ -14,7 +14,7 @@ from reportlab.graphics.shapes import (
 )
 from reportlab.lib import colors
 from reportlab.lib.units import cm, inch
-from reportlab.pdfgen.canvas import FILL_EVEN_ODD
+from reportlab.pdfgen.canvas import FILL_EVEN_ODD, FILL_NON_ZERO
 
 from svglib import svglib
 from tests.utils import (
@@ -1119,6 +1119,7 @@ def test_css_property_names_in_any_case(svg):
         ("convertLineJoin", "ROUND", 1),
         ("convertLineJoin", "Bevel", 2),
         ("convertFillRule", "EVENODD", FILL_EVEN_ODD),
+        ("convertFillRule", "foo", FILL_NON_ZERO),
     ],
 )
 def test_keywords_in_any_case(method, value, expected):
