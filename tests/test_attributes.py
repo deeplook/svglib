@@ -1112,6 +1112,38 @@ def test_css_property_names_in_any_case(svg):
 
 
 @pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect x="1 2" y="1,2,3" width="5" height="5"/>',
+        '<rect width="1 2" height="5"/>',
+        '<rect width="5" height="5" rx="1 2" ry="1,2"/>',
+        '<circle cx="1 2" cy="1 2" r="5"/>',
+        '<circle r="1 2"/>',
+        '<ellipse cx="1 2" cy="1 2" rx="1 2" ry="1 2"/>',
+        '<line x1="1 2" y1="1 2" x2="3 4" y2="3 4" stroke="red"/>',
+        '<svg x="1 2" y="1 2" width="1 2" height="1 2"><rect width="3" height="3"/>'
+        "</svg>",
+    ],
+)
+def test_list_in_an_attribute_of_one_length_is_ignored(svg):
+    # Several numbers in x, width, r and so on are invalid, so the value is ignored
+    # as in browsers, and the conversion does not fail
+    assert _drawing_of(svg) is not None
+
+
+def test_list_in_an_attribute_of_one_length_is_as_if_missing():
+    rect = next(_leaf_shapes(_drawing_of('<rect x="1 2" width="5" height="5"/>')))
+    assert (rect.x, rect.width, rect.height) == (0, 5, 5)
+    rect = next(_leaf_shapes(_drawing_of('<rect width="1 2" height="5"/>')))
+    assert rect.width == 0
+
+
+def test_list_in_the_position_of_a_text_is_kept():
+    text = next(_leaf_shapes(_drawing_of('<text x="1 2 3" y="5">abc</text>')))
+    assert text.x == 1
+
+
+@pytest.mark.parametrize(
     "radii, expected",
     [
         ('rx="2" ry="auto"', (2, 2)),

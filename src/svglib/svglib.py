@@ -3109,6 +3109,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         node: Any,
         *attrs: str,
         em_base: Optional[float] = None,
+        lists: bool = False,
         **kwargs: Any,
     ) -> list[float]:
         """Convert a list of length attributes from a node.
@@ -3118,6 +3119,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             *attrs: The names of the attributes to convert.
             em_base: The base font size for 'em' units; by default the font
                 size of the node, as in CSS.
+            lists: Whether an attribute may hold a list of lengths, as the x and y
+                of a text do. Otherwise a list is invalid and the default is used.
             **kwargs: Can include 'defaults' for fallback values.
 
         Returns:
@@ -3149,6 +3152,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 )
             except ValueError:
                 # An invalid value is ignored, as in browsers
+                logger.warning("Ignoring invalid length %s=%r", attr, value)
+                length = default
+            if isinstance(length, list) and not lists:
+                # Several numbers in an attribute of one length are invalid
                 logger.warning("Ignoring invalid length %s=%r", attr, value)
                 length = default
             lengths.append(length)
@@ -3294,7 +3301,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         fs = attrConv.findFontSize(node)  # user units, em_base
         x: list[float]
         y: list[float]
-        x, y = self.convert_length_attrs(node, "x", "y", em_base=fs)  # type: ignore
+        x, y = self.convert_length_attrs(  # type: ignore
+            node, "x", "y", em_base=fs, lists=True
+        )
         for subnode, text, is_tail in iter_text_node(node, preserve_space):
             # Text with display="none" is not drawn and takes no space
             if self._is_text_not_displayed(subnode, node):
@@ -3317,6 +3326,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     "dx",
                     "dy",
                     em_base=fs,
+                    lists=True,
                 )
                 has_x, has_y = (
                     subnode.attrib.get("x", "") != "",

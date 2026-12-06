@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- Several numbers in an attribute that takes one length, such as `<rect width="1 2">`
+  or `<circle cx="1,2">`, are now ignored, as in browsers. They made the whole
+  conversion fail with a `TypeError` or an `AttributeError`.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
