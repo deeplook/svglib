@@ -1124,3 +1124,25 @@ def test_css_property_names_in_any_case(svg):
 )
 def test_keywords_in_any_case(method, value, expected):
     assert getattr(svglib.Svg2RlgAttributeConverter(), method)(value) == expected
+
+
+@pytest.mark.parametrize(
+    "radii, expected",
+    [
+        ('rx="2" ry="auto"', (2, 2)),
+        ('rx="AUTO" ry="3"', (3, 3)),
+        ('rx="auto" ry="auto"', (0, 0)),
+        ('rx="2" ry="3"', (2, 3)),
+    ],
+)
+def test_auto_radius_of_an_ellipse(radii, expected):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                f'<ellipse cx="4" cy="4" {radii}/></svg>'
+            ).encode()
+        )
+    )
+    ellipse = drawing.contents[0].contents[0]
+    assert (ellipse.rx, ellipse.ry) == expected
