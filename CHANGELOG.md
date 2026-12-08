@@ -124,6 +124,9 @@
   now read in any case, as in browsers. `stroke-linejoin="ROUND"` was ignored (#611).
 - An unknown `fill-rule` keyword is now ignored, as in CSS, so the shape is filled
   non-zero. It was filled even-odd (#611).
+- A negative `stroke-width` is now ignored, as in browsers: the value of the nearest
+  ancestor with a valid one, or 1, is used. It was kept as it was, and PDF does not
+  allow a negative line width (#610).
 
 ## 2.5.0 (2026-11-27)
 

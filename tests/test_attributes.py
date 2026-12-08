@@ -517,6 +517,58 @@ class TestLengthAttrConverter:
         assert circle.strokeWidth == pytest.approx(diagonal / 20)
         assert (rect.rx, rect.ry) == pytest.approx((20, 10))
 
+    @pytest.mark.parametrize(
+        "svg, expected",
+        [
+            ('<rect width="5" height="5" stroke="red" stroke-width="-2"/>', 1),
+            (
+                '<g stroke-width="3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                3,
+            ),
+            (
+                '<rect width="5" height="5" stroke="red" style="stroke-width: -2"/>',
+                1,
+            ),
+            ('<rect width="5" height="5" stroke="red" stroke-width="2"/>', 2),
+            (
+                '<g stroke-width="3"><g stroke-width="-2"><rect width="5" '
+                'height="5" stroke="red" stroke-width="-1"/></g></g>',
+                3,
+            ),
+            (
+                '<g stroke-width="-3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                1,
+            ),
+        ],
+    )
+    def test_negative_stroke_width_is_ignored(self, svg, expected):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                (
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                    f"{svg}</svg>"
+                ).encode()
+            )
+        )
+        shape = drawing.contents[0].contents[0]
+        while hasattr(shape, "contents"):
+            shape = shape.contents[0]
+        assert shape.strokeWidth == expected
+
+    def test_negative_stroke_width_inherits_a_percentage(self):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50">'
+                b'<g stroke-width="5%"><line x2="10" y2="10" stroke="red" '
+                b'stroke-width="-2"/></g></svg>'
+            )
+        )
+        line = drawing.contents[0].contents[0].contents[0]
+        diagonal = math.sqrt((200**2 + 50**2) / 2)
+        assert line.strokeWidth == pytest.approx(diagonal / 20)
+
     def test_length_list_conversion(self):
         "Test length list attribute conversion."
 
