@@ -120,6 +120,10 @@
   `ry` of the height. The number was used as it was, so `r="10%"` was a radius of 10 (#609).
 - A radius of `auto` on an `<ellipse>` now takes the value of the other radius, as in
   browsers. It was read as 0, so the ellipse was not visible (#612).
+- The keywords of `fill-rule`, `clip-rule`, `stroke-linecap` and `stroke-linejoin` are
+  now read in any case, as in browsers. `stroke-linejoin="ROUND"` was ignored (#611).
+- An unknown `fill-rule` keyword is now ignored, as in CSS, so the shape is filled
+  non-zero. It was filled even-odd (#611).
 
 ## 2.5.0 (2026-11-27)
 
