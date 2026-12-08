@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
+  is now drawn up to that character, as in browsers. The character was skipped and the
+  rest of the path was drawn, so the path got a shape that no browser shows.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
