@@ -1269,3 +1269,27 @@ def test_invalid_paint_is_ignored_like_a_missing_one(svg, fill, stroke):
 
     assert rgb(shape.fillColor) == fill
     assert rgb(shape.strokeColor) == stroke
+
+
+@pytest.mark.parametrize(
+    "radii, expected",
+    [
+        ('rx="100"', (40, 20)),
+        ('ry="100"', (40, 20)),
+        ('rx="100" ry="5"', (40, 5)),
+        ('rx="5" ry="100"', (5, 20)),
+        ('rx="10"', (10, 10)),
+        ('rx="30"', (30, 20)),
+    ],
+)
+def test_rect_radii_are_limited_after_the_missing_one_is_copied(radii, expected):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">'
+                f'<rect width="80" height="40" {radii}/></svg>'
+            ).encode()
+        )
+    )
+    rect = drawing.contents[0].contents[0]
+    assert (rect.rx, rect.ry) == expected

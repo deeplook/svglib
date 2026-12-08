@@ -3226,14 +3226,13 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             return None
         # A negative radius is invalid, so it is as if it was missing
         rx, ry = max(rx, 0), max(ry, 0)
-        if rx > (width / 2):
-            rx = width / 2
-        if ry > (height / 2):
-            ry = height / 2
+        # A missing radius is the other one, and then both are limited to half the size
         if rx and not ry:
             ry = rx
         elif ry and not rx:
             rx = ry
+        rx = min(rx, width / 2)
+        ry = min(ry, height / 2)
 
         return Rect(x, y, width, height, rx=rx, ry=ry)
 

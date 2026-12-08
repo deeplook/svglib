@@ -686,6 +686,9 @@
   "_ARC_NUMBER": {
    "what": "constant '[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'"
   },
+  "_NOT_PATH_NUMBER_RE": {
+   "what": "external"
+  },
   "_NUMBER_RE": {
    "what": "external"
   },
