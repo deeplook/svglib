@@ -4,9 +4,6 @@
 
 ### Fixed
 
-- A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
-  is now drawn up to that character, as in browsers. The character was skipped and the
-  rest of the path was drawn, so the path got a shape that no browser shows.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
@@ -140,6 +137,13 @@
   clipping path was built again for every element referring to it. A 218 KB file with 8000
   shapes took about a minute, and 200 references to a 500-shape `<clipPath>` took 50 seconds.
   They now take about a second (#617).
+- A `<rect>` with only one radius, larger than half of its width or height, now has
+  its radii limited after the missing one is copied from the other. `rx="100"` on a
+  80 by 40 rect gave a radius of 40 by 100, which drew a distorted shape instead of
+  rounded ends as in browsers (#619).
+- A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
+  is now drawn up to that character, as in browsers. The character was skipped and the
+  rest of the path was drawn, so the path got a shape that no browser shows (#621).
 
 ## 2.5.0 (2026-11-27)
 

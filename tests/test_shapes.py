@@ -33,9 +33,9 @@ class TestRectNode:
     def test_rx_ry_lonely(self):
         """If only rx or ry is present, the other default to the same value."""
         converter = svglib.Svg2RlgShapeConverter(None)
-        node = minimal_svg_node('<rect rx="2.5" width="10" height="3" x="0" y="0"/>')
+        node = minimal_svg_node('<rect rx="1.25" width="10" height="3" x="0" y="0"/>')
         rect = converter.convertRect(node)
-        assert rect.ry == 2.5
+        assert rect.ry == 1.25
         node = minimal_svg_node('<rect ry="1" width="10" height="3" x="0" y="0"/>')
         rect = converter.convertRect(node)
         assert rect.rx == 1
