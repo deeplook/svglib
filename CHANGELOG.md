@@ -132,6 +132,11 @@
   conversion fail with a `TypeError` or an `AttributeError` (#613).
 - An invalid `startOffset` on a `<textPath>`, such as `startOffset="x"`, is now
   ignored, as in browsers. It made the whole conversion fail with a `ValueError` (#614).
+- A `<clipPath>` with many shapes, or one referenced by many elements, no longer takes
+  quadratic time: the shapes were combined by rebuilding the lists for every shape, and the
+  clipping path was built again for every element referring to it. A 218 KB file with 8000
+  shapes took about a minute, and 200 references to a 500-shape `<clipPath>` took 50 seconds.
+  They now take about a second (#617).
 
 ## 2.5.0 (2026-11-27)
 

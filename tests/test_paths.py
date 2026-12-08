@@ -711,3 +711,80 @@ def test_incomplete_path_does_not_stop_the_conversion(path):
     )
     drawing = svglib.svg2rlg(io.BytesIO(svg.encode()))
     renderPDF.drawToString(drawing)
+
+
+def _clippings(drawing):
+    return [n for n in _walk(drawing) if isinstance(n, ClippingPath)]
+
+
+def test_clip_path_is_built_once_for_all_references(monkeypatch):
+    # Building the clipping path of a <clipPath> again for every element that
+    # refers to it made the cost grow with the number of references
+    calls = []
+    original = svglib.Svg2RlgShapeConverter.convertShape
+
+    def counting(self, name, node, clipping=None):
+        if node.getparent() is not None and node.getparent().tag.endswith("clipPath"):
+            calls.append(name)
+        return original(self, name, node, clipping)
+
+    monkeypatch.setattr(svglib.Svg2RlgShapeConverter, "convertShape", counting)
+
+    def clippings(references):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+            '<defs><clipPath id="c"><rect width="5" height="5"/>'
+            '<circle cx="9" cy="9" r="3"/></clipPath></defs>'
+            + '<rect width="9" height="9" clip-path="url(#c)"/>' * references
+            + "</svg>"
+        )
+        calls.clear()
+        return _clippings(drawing_from_svg(svg))
+
+    clippings(1)
+    calls_for_one = len(calls)
+    clips = clippings(20)
+    assert len(calls) == calls_for_one
+    assert len(clips) == 20
+    # Each element gets its own clipping path
+    assert len({id(c) for c in clips}) == 20
+    assert len({id(c.points) for c in clips}) == 20
+    assert all(c.points == clips[0].points for c in clips)
+
+
+def test_clip_path_with_many_shapes_is_combined_in_linear_time():
+    # The shapes were combined by rebuilding the lists, which is quadratic: 8000
+    # shapes took about a minute. The time of four times the shapes is compared,
+    # as an absolute limit depends on the speed of the machine: it is about four
+    # times as long when the cost is linear, and sixteen times when quadratic.
+    import time
+
+    def convert(count):
+        shapes = '<rect width="1" height="1"/>' * count
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f'<defs><clipPath id="c">{shapes}</clipPath></defs>'
+            '<rect width="9" height="9" clip-path="url(#c)"/></svg>'
+        )
+        start = time.process_time()
+        clips = _clippings(drawing_from_svg(svg))
+        elapsed = time.process_time() - start
+        assert len(clips) == 1
+        assert len(clips[0].operators) == count * 5
+        return elapsed
+
+    small = min(convert(2000) for _ in range(2))
+    large = convert(8000)
+    assert large < 8 * small
+
+
+def test_empty_clip_path_is_cached_and_still_clips_everything():
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        '<defs><clipPath id="c"><rect width="-5" height="5"/></clipPath></defs>'
+        + '<rect width="9" height="9" clip-path="url(#c)"/>' * 3
+        + "</svg>"
+    )
+    clips = _clippings(drawing_from_svg(svg))
+    assert len(clips) == 3
+    assert all(len(c.points) == 2 for c in clips)
