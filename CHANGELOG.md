@@ -130,6 +130,8 @@
 - Several numbers in an attribute that takes one length, such as `<rect width="1 2">`
   or `<circle cx="1,2">`, are now ignored, as in browsers. They made the whole
   conversion fail with a `TypeError` or an `AttributeError` (#613).
+- An invalid `startOffset` on a `<textPath>`, such as `startOffset="x"`, is now
+  ignored, as in browsers. It made the whole conversion fail with a `ValueError` (#614).
 
 ## 2.5.0 (2026-11-27)
 
