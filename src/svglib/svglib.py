@@ -1667,6 +1667,7 @@ class SvgRenderer:
         )
         self._external_svgs: dict[str, ExternalSVG] = {}
         self._use_expansions = _UseExpansionCounter()
+        self._clip_paths: dict[str, Optional[Any]] = {}
         self._use_stack: list[str] = []  # Targets being expanded, to detect cycles.
         self.attrConverter.css_rules = CSSMatcher()
 
@@ -2337,6 +2338,26 @@ class SvgRenderer:
             logger.warning("Unable to find a clipping path with id %s", ref)
             return None
 
+        # The clipping path depends only on the <clipPath>, not on the element that
+        # refers to it, so it is built once per id. Rebuilding it for every
+        # reference made the cost grow with the number of references.
+        if ref not in self._clip_paths:
+            self._clip_paths[ref] = self._build_clippath(ref, find_shapes_from_node)
+        template = self._clip_paths[ref]
+        if template is None:
+            return None
+        return type(template)(copy_from=template)
+
+    def _build_clippath(self, ref: str, find_shapes_from_node: Any) -> Optional[Any]:
+        """Build the clipping path of the <clipPath> with the given id.
+
+        Args:
+            ref: The id of the <clipPath>.
+            find_shapes_from_node: The function collecting the shapes of a node.
+
+        Returns:
+            A ClippingPath, or None if the <clipPath> has no usable shape.
+        """
         found_shapes: list[Path] = []
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
@@ -2353,9 +2374,11 @@ class SvgRenderer:
             return None
 
         combined_shape = found_shapes[0]
+        # Extend in place: rebuilding the lists for every shape made this loop
+        # quadratic in the number of shapes.
         for other in found_shapes[1:]:
-            combined_shape.points = [*combined_shape.points, *other.points]
-            combined_shape.operators = [*combined_shape.operators, *other.operators]
+            combined_shape.points.extend(other.points)
+            combined_shape.operators.extend(other.operators)
 
             if combined_shape.fillMode != other.fillMode:
                 logger.warning(

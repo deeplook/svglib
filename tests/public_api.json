@@ -375,6 +375,7 @@
    ],
    "members": [
     "_apply_gradient_fill",
+    "_build_clippath",
     "_clips_overflow",
     "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
