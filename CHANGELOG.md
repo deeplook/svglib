@@ -127,6 +127,9 @@
 - A negative `stroke-width` is now ignored, as in browsers: the value of the nearest
   ancestor with a valid one, or 1, is used. It was kept as it was, and PDF does not
   allow a negative line width (#610).
+- Several numbers in an attribute that takes one length, such as `<rect width="1 2">`
+  or `<circle cx="1,2">`, are now ignored, as in browsers. They made the whole
+  conversion fail with a `TypeError` or an `AttributeError` (#613).
 
 ## 2.5.0 (2026-11-27)
 
