@@ -582,6 +582,9 @@
   "_starts_with_moveto": {
    "what": "callable(POSITIONAL_OR_KEYWORD:path_data)"
   },
+  "_valid_paint": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:name, POSITIONAL_OR_KEYWORD:value, POSITIONAL_OR_KEYWORD:default)"
+  },
   "_without_important": {
    "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },

@@ -3079,6 +3079,29 @@ def _starts_with_moveto(path_data: str) -> bool:
     return path_data.lstrip().startswith(("M", "m"))
 
 
+def _valid_paint(ac: Any, node: Any, name: str, value: Any, default: Any) -> Any:
+    """Skip a fill or stroke that is not a paint, as if it was not set.
+
+    A browser ignores such a value, so the shape takes the value it would
+    inherit, or the default.
+    """
+    skipped = False
+    while isinstance(value, str):
+        text = _without_important(value).strip()
+        if text.lower() == "none" or text.startswith("url("):
+            return value
+        if text and ac.convertColor(text) is not None:
+            return value
+        if not text:
+            return default if skipped else value
+        skipped = True
+        node = node.parent
+        if node is None:
+            return default
+        value = ac.findAttr(node, name)
+    return value
+
+
 def _without_important(value: Any) -> Any:
     """A style value without its !important flag."""
     if isinstance(value, str):
@@ -3881,6 +3904,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         # black, the default of browsers, for stroke as for fill
                         svgAttrValue = _without_important(
                             ac.findAttr(node.parent, "color") or "black"
+                        )
+                    if svgAttrName in ("fill", "stroke"):
+                        svgAttrValue = _valid_paint(
+                            ac, node, svgAttrName, svgAttrValue, defaults[index]
                         )
                     svgAttrValues.append(svgAttrValue)
                 try:

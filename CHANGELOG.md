@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- A `fill` or `stroke` that is not a color, such as `fill="foo"`, is now ignored as in
+  browsers: the shape takes the value it would inherit, or the default. It was not
+  painted at all, so `fill="foo"` drew nothing instead of black.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).

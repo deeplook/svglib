@@ -1230,3 +1230,42 @@ def test_auto_radius_of_an_ellipse(radii, expected):
     )
     ellipse = drawing.contents[0].contents[0]
     assert (ellipse.rx, ellipse.ry) == expected
+
+
+@pytest.mark.parametrize(
+    "svg, fill, stroke",
+    [
+        ('<rect width="5" height="5" fill="foo"/>', (0, 0, 0), None),
+        ('<rect width="5" height="5" style="fill:foo"/>', (0, 0, 0), None),
+        ('<g fill="red"><rect width="5" height="5" fill="foo"/></g>', (1, 0, 0), None),
+        (
+            '<g fill="red"><g fill="bar"><rect width="5" height="5" fill="x"/></g></g>',
+            (1, 0, 0),
+            None,
+        ),
+        (
+            '<g stroke="blue"><rect width="5" height="5" stroke="foo"/></g>',
+            (0, 0, 0),
+            (0, 0, 1),
+        ),
+        ('<rect width="5" height="5" fill="none"/>', None, None),
+    ],
+)
+def test_invalid_paint_is_ignored_like_a_missing_one(svg, fill, stroke):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                f"{svg}</svg>"
+            ).encode()
+        )
+    )
+    shape = drawing.contents[0]
+    while hasattr(shape, "contents"):
+        shape = shape.contents[-1]
+
+    def rgb(color):
+        return None if color is None else (color.red, color.green, color.blue)
+
+    assert rgb(shape.fillColor) == fill
+    assert rgb(shape.strokeColor) == stroke
