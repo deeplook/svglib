@@ -313,3 +313,61 @@ class TestHiddenText:
     def test_hidden_tspan_with_a_list_of_positions(self):
         content = 'AA<tspan visibility="hidden" dx="1 2 3">MMM</tspan>BB'
         assert [text for text, _ in self.strings(content)] == ["AA", "BB"]
+
+
+def _first_string(shape):
+    while hasattr(shape, "contents"):
+        shape = shape.contents[0]
+    return shape
+
+
+@pytest.mark.parametrize(
+    "attrs, parent, alpha",
+    [
+        ('fill-opacity="0.4"', "", 0.4),
+        ('opacity="0.4"', "", 0.4),
+        ('fill-opacity="40%"', "", 0.4),
+        ('fill-opacity="0.5" opacity="0.5"', "", 0.25),
+        ('fill="rgba(255, 0, 0, 0.5)" opacity="0.5"', "", 0.25),
+        ("", 'fill-opacity="0.4"', 0.4),
+        ("", 'opacity="0.4"', 0.4),
+        ("", "", 1),
+    ],
+)
+def test_text_opacity_is_in_the_alpha_of_its_fill(attrs, parent, alpha):
+    fill = "" if "fill=" in attrs else 'fill="red"'
+    drawing = drawing_from_svg(
+        f"""
+        <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+          <g {parent}><text x="10" y="50" font-size="20" {fill} {attrs}>Ab</text></g>
+        </svg>
+        """
+    )
+    string = _first_string(drawing)
+    assert string.text == "Ab"
+    assert string.fillColor.alpha == pytest.approx(alpha)
+
+
+def test_tspan_opacity_is_in_the_alpha_of_its_fill():
+    drawing = drawing_from_svg(
+        """
+        <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+          <text x="10" y="50" font-size="20" fill="red">A
+            <tspan fill-opacity="0.3">B</tspan></text>
+        </svg>
+        """
+    )
+    strings = []
+
+    def collect(shape):
+        if hasattr(shape, "contents"):
+            for child in shape.contents:
+                collect(child)
+        else:
+            strings.append(shape)
+
+    collect(drawing)
+    assert [(s.text.strip(), round(s.fillColor.alpha, 2)) for s in strings] == [
+        ("A", 1),
+        ("B", 0.3),
+    ]

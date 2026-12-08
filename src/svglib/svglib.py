@@ -3926,6 +3926,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     shape.strokeOpacity *= opacity
         if getattr(shape, "fillOpacity", None) is not None and shape.fillColor:
             shape.fillColor.alpha = shape.fillOpacity
+        elif shape.__class__ == String and shape.fillColor and not only_explicit:
+            # A string has no fillOpacity, so the opacity goes in the alpha of its color
+            try:
+                alpha = ac.convertOpacity(
+                    _without_important(ac.findAttr(node, "fill-opacity") or "1")
+                )
+            except (AttributeError, KeyError, ValueError):
+                alpha = 1
+            alpha *= ac.findOpacity(node)
+            if alpha != 1:
+                shape.fillColor.alpha = alpha * getattr(shape.fillColor, "alpha", 1)
         if (getattr(shape, "strokeWidth", None) or 0) < 0:
             # A negative stroke-width is invalid, so the value of the parent is used
             # as in browsers, and PDF does not allow a negative line width
