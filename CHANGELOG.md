@@ -137,6 +137,10 @@
   clipping path was built again for every element referring to it. A 218 KB file with 8000
   shapes took about a minute, and 200 references to a 500-shape `<clipPath>` took 50 seconds.
   They now take about a second (#617).
+- A `<rect>` with only one radius, larger than half of its width or height, now has
+  its radii limited after the missing one is copied from the other. `rx="100"` on a
+  80 by 40 rect gave a radius of 40 by 100, which drew a distorted shape instead of
+  rounded ends as in browsers (#619).
 
 ## 2.5.0 (2026-11-27)
 
