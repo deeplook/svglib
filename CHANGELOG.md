@@ -136,7 +136,7 @@
   quadratic time: the shapes were combined by rebuilding the lists for every shape, and the
   clipping path was built again for every element referring to it. A 218 KB file with 8000
   shapes took about a minute, and 200 references to a 500-shape `<clipPath>` took 50 seconds.
-  They now take about a second.
+  They now take about a second (#617).
 
 ## 2.5.0 (2026-11-27)
 
