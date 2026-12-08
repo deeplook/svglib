@@ -754,20 +754,28 @@ def test_clip_path_is_built_once_for_all_references(monkeypatch):
 
 def test_clip_path_with_many_shapes_is_combined_in_linear_time():
     # The shapes were combined by rebuilding the lists, which is quadratic: 8000
-    # shapes took about a minute
+    # shapes took about a minute. The time of four times the shapes is compared,
+    # as an absolute limit depends on the speed of the machine: it is about four
+    # times as long when the cost is linear, and sixteen times when quadratic.
     import time
 
-    shapes = '<rect width="1" height="1"/>' * 20000
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
-        f'<defs><clipPath id="c">{shapes}</clipPath></defs>'
-        '<rect width="9" height="9" clip-path="url(#c)"/></svg>'
-    )
-    start = time.monotonic()
-    clips = _clippings(drawing_from_svg(svg))
-    assert time.monotonic() - start < 10
-    assert len(clips) == 1
-    assert len(clips[0].operators) == 20000 * 5
+    def convert(count):
+        shapes = '<rect width="1" height="1"/>' * count
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f'<defs><clipPath id="c">{shapes}</clipPath></defs>'
+            '<rect width="9" height="9" clip-path="url(#c)"/></svg>'
+        )
+        start = time.process_time()
+        clips = _clippings(drawing_from_svg(svg))
+        elapsed = time.process_time() - start
+        assert len(clips) == 1
+        assert len(clips[0].operators) == count * 5
+        return elapsed
+
+    small = min(convert(2000) for _ in range(2))
+    large = convert(8000)
+    assert large < 8 * small
 
 
 def test_empty_clip_path_is_cached_and_still_clips_everything():
