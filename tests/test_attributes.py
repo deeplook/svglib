@@ -14,7 +14,7 @@ from reportlab.graphics.shapes import (
 )
 from reportlab.lib import colors
 from reportlab.lib.units import cm, inch
-from reportlab.pdfgen.canvas import FILL_EVEN_ODD
+from reportlab.pdfgen.canvas import FILL_EVEN_ODD, FILL_NON_ZERO
 
 from svglib import svglib
 from tests.utils import (
@@ -516,6 +516,58 @@ class TestLengthAttrConverter:
         assert circle.r == pytest.approx(diagonal / 10)
         assert circle.strokeWidth == pytest.approx(diagonal / 20)
         assert (rect.rx, rect.ry) == pytest.approx((20, 10))
+
+    @pytest.mark.parametrize(
+        "svg, expected",
+        [
+            ('<rect width="5" height="5" stroke="red" stroke-width="-2"/>', 1),
+            (
+                '<g stroke-width="3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                3,
+            ),
+            (
+                '<rect width="5" height="5" stroke="red" style="stroke-width: -2"/>',
+                1,
+            ),
+            ('<rect width="5" height="5" stroke="red" stroke-width="2"/>', 2),
+            (
+                '<g stroke-width="3"><g stroke-width="-2"><rect width="5" '
+                'height="5" stroke="red" stroke-width="-1"/></g></g>',
+                3,
+            ),
+            (
+                '<g stroke-width="-3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                1,
+            ),
+        ],
+    )
+    def test_negative_stroke_width_is_ignored(self, svg, expected):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                (
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                    f"{svg}</svg>"
+                ).encode()
+            )
+        )
+        shape = drawing.contents[0].contents[0]
+        while hasattr(shape, "contents"):
+            shape = shape.contents[0]
+        assert shape.strokeWidth == expected
+
+    def test_negative_stroke_width_inherits_a_percentage(self):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50">'
+                b'<g stroke-width="5%"><line x2="10" y2="10" stroke="red" '
+                b'stroke-width="-2"/></g></svg>'
+            )
+        )
+        line = drawing.contents[0].contents[0].contents[0]
+        diagonal = math.sqrt((200**2 + 50**2) / 2)
+        assert line.strokeWidth == pytest.approx(diagonal / 20)
 
     def test_length_list_conversion(self):
         "Test length list attribute conversion."
@@ -1109,6 +1161,53 @@ def test_important_display_of_a_style_sheet_wins_over_the_style_attribute():
 def test_css_property_names_in_any_case(svg):
     shape = next(_leaf_shapes(_drawing_of(svg)))
     assert shape.fillColor.hexval() == "0xff0000"
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect x="1 2" y="1,2,3" width="5" height="5"/>',
+        '<rect width="1 2" height="5"/>',
+        '<rect width="5" height="5" rx="1 2" ry="1,2"/>',
+        '<circle cx="1 2" cy="1 2" r="5"/>',
+        '<circle r="1 2"/>',
+        '<ellipse cx="1 2" cy="1 2" rx="1 2" ry="1 2"/>',
+        '<line x1="1 2" y1="1 2" x2="3 4" y2="3 4" stroke="red"/>',
+        '<svg x="1 2" y="1 2" width="1 2" height="1 2"><rect width="3" height="3"/>'
+        "</svg>",
+    ],
+)
+def test_list_in_an_attribute_of_one_length_is_ignored(svg):
+    # Several numbers in x, width, r and so on are invalid, so the value is ignored
+    # as in browsers, and the conversion does not fail
+    assert _drawing_of(svg) is not None
+
+
+def test_list_in_an_attribute_of_one_length_is_as_if_missing():
+    rect = next(_leaf_shapes(_drawing_of('<rect x="1 2" width="5" height="5"/>')))
+    assert (rect.x, rect.width, rect.height) == (0, 5, 5)
+    rect = next(_leaf_shapes(_drawing_of('<rect width="1 2" height="5"/>')))
+    assert rect.width == 0
+
+
+def test_list_in_the_position_of_a_text_is_kept():
+    text = next(_leaf_shapes(_drawing_of('<text x="1 2 3" y="5">abc</text>')))
+    assert text.x == 1
+
+
+@pytest.mark.parametrize(
+    "method, value, expected",
+    [
+        ("convertLineCap", "Round", 1),
+        ("convertLineCap", " SQUARE ", 2),
+        ("convertLineJoin", "ROUND", 1),
+        ("convertLineJoin", "Bevel", 2),
+        ("convertFillRule", "EVENODD", FILL_EVEN_ODD),
+        ("convertFillRule", "foo", FILL_NON_ZERO),
+    ],
+)
+def test_keywords_in_any_case(method, value, expected):
+    assert getattr(svglib.Svg2RlgAttributeConverter(), method)(value) == expected
 
 
 @pytest.mark.parametrize(
