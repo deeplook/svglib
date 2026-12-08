@@ -1090,15 +1090,15 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             value = float(svgAttr)
         return min(max(value, 0.0), 1.0)
 
-    def convertFillRule(self, svgAttr: str) -> Union[int, str]:
-        """Convert an SVG fill-rule string to a ReportLab fill rule."""
-        return cast(
-            Union[int, str],
-            {
-                "nonzero": FILL_NON_ZERO,
-                "evenodd": FILL_EVEN_ODD,
-            }.get(svgAttr, ""),
-        )
+    def convertFillRule(self, svgAttr: str) -> int:
+        """Convert an SVG fill-rule string to a ReportLab fill rule.
+
+        An unknown keyword is ignored, as in CSS, so the default (non-zero) applies.
+        """
+        return {
+            "nonzero": FILL_NON_ZERO,
+            "evenodd": FILL_EVEN_ODD,
+        }.get(svgAttr.strip().lower(), FILL_NON_ZERO)
 
     def convertColor(self, svgAttr: str) -> Any:
         """Convert an SVG color string to a ReportLab color object.
@@ -1166,11 +1166,11 @@ class Svg2RlgAttributeConverter(AttributeConverter):
 
     def convertLineJoin(self, svgAttr: str) -> int:
         """Convert an SVG stroke-linejoin string to a ReportLab line join."""
-        return {"miter": 0, "round": 1, "bevel": 2}[svgAttr]
+        return {"miter": 0, "round": 1, "bevel": 2}[svgAttr.strip().lower()]
 
     def convertLineCap(self, svgAttr: str) -> int:
         """Convert an SVG stroke-linecap string to a ReportLab line cap."""
-        return {"butt": 0, "round": 1, "square": 2}[svgAttr]
+        return {"butt": 0, "round": 1, "square": 2}[svgAttr.strip().lower()]
 
     def convertDashArray(self, svgAttr: str) -> list[float]:
         """Convert an SVG stroke-dasharray string to a list of dash lengths.
@@ -2289,7 +2289,9 @@ class SvgRenderer:
                 clip_rule_value = self.attrConverter.findAttr(child, "clip-rule")
                 clip_rule = FILL_NON_ZERO
                 if clip_rule_value:
-                    clip_rule_value = clip_rule_value.replace("!important", "").strip()
+                    clip_rule_value = (
+                        clip_rule_value.replace("!important", "").strip().lower()
+                    )
                     if clip_rule_value == "evenodd":
                         clip_rule = FILL_EVEN_ODD
 

@@ -14,7 +14,7 @@ from reportlab.graphics.shapes import (
 )
 from reportlab.lib import colors
 from reportlab.lib.units import cm, inch
-from reportlab.pdfgen.canvas import FILL_EVEN_ODD
+from reportlab.pdfgen.canvas import FILL_EVEN_ODD, FILL_NON_ZERO
 
 from svglib import svglib
 from tests.utils import (
@@ -1161,6 +1161,21 @@ def test_important_display_of_a_style_sheet_wins_over_the_style_attribute():
 def test_css_property_names_in_any_case(svg):
     shape = next(_leaf_shapes(_drawing_of(svg)))
     assert shape.fillColor.hexval() == "0xff0000"
+
+
+@pytest.mark.parametrize(
+    "method, value, expected",
+    [
+        ("convertLineCap", "Round", 1),
+        ("convertLineCap", " SQUARE ", 2),
+        ("convertLineJoin", "ROUND", 1),
+        ("convertLineJoin", "Bevel", 2),
+        ("convertFillRule", "EVENODD", FILL_EVEN_ODD),
+        ("convertFillRule", "foo", FILL_NON_ZERO),
+    ],
+)
+def test_keywords_in_any_case(method, value, expected):
+    assert getattr(svglib.Svg2RlgAttributeConverter(), method)(value) == expected
 
 
 @pytest.mark.parametrize(
