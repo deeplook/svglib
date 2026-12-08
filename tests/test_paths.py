@@ -144,6 +144,24 @@ class TestPaths:
         assert utils.split_arc_values("A", "1 2 3 2 1 4 5") == []
         assert utils.split_arc_values("A", "1 2 3 | 1 4 5") == []
 
+    @pytest.mark.parametrize(
+        "path_data, expected",
+        [
+            ("M10 10 L90 10 X 10 90 z", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            ("M10 10 L90 10 # 20 20", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            ("M10 10 L90 10 L5x0 20 z", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            ("M10 10 L90 10 L50 x", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            (
+                "M1e1 10 L9E1 1e1 z",
+                ["M", [10.0, 10.0], "L", [90.0, 10.0], "z", []],
+            ),
+        ],
+    )
+    def test_path_is_drawn_up_to_a_character_that_is_not_a_number(
+        self, path_data, expected
+    ):
+        assert utils.normalise_svg_path(path_data) == expected
+
     def test_path_normalisation(self):
         "Test path normalisation."
 

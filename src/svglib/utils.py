@@ -149,6 +149,9 @@ def split_arc_values(op: str, value: str) -> list[Union[str, list[float]]]:
     return res
 
 
+_NOT_PATH_NUMBER_RE = re.compile(r"[^0-9eE+\-.,\s]")
+
+
 def normalise_svg_path(attr: str) -> list[Union[str, list[float]]]:
     """Normalize SVG path data into structured format.
 
@@ -221,6 +224,11 @@ def normalise_svg_path(attr: str) -> list[Union[str, list[float]]]:
         else:
             if op and ops[op] == 0:  # nothing can follow Z, z
                 break
+            # A character that is not part of a number is an error, and the path
+            # is drawn up to it, as in browsers
+            invalid = _NOT_PATH_NUMBER_RE.search(item)
+            if invalid:
+                item = item[: invalid.start()]
             if op.lower() == "a":
                 parsed = split_arc_values(op, item)
             else:
@@ -230,7 +238,7 @@ def normalise_svg_path(attr: str) -> list[Union[str, list[float]]]:
             if incomplete:
                 del parsed[-2:]
             result.extend(parsed)
-            if incomplete:
+            if incomplete or invalid:
                 break
             expects_numbers = False
             op = cast(str, result[-2])  # Remember last op

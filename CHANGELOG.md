@@ -141,6 +141,9 @@
   its radii limited after the missing one is copied from the other. `rx="100"` on a
   80 by 40 rect gave a radius of 40 by 100, which drew a distorted shape instead of
   rounded ends as in browsers (#619).
+- A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
+  is now drawn up to that character, as in browsers. The character was skipped and the
+  rest of the path was drawn, so the path got a shape that no browser shows (#621).
 
 ## 2.5.0 (2026-11-27)
 
