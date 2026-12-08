@@ -4,6 +4,9 @@
 
 ### Fixed
 
+- The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
+  draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
+  What was outside of the viewBox was drawn over the rest of the page.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).

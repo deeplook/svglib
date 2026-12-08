@@ -3026,6 +3026,21 @@ class SvgRenderer:
         fitted.translate(tx, ty)
         fitted.scale(x_scale, y_scale)
         fitted.translate(-view_box.x, -view_box.y)
+        if self._clips_overflow(symbol) and self._overflows(
+            fitted.getBounds(), (0, 0, width, height)
+        ):
+            # What is outside of the viewport of the <use> is not drawn, as in
+            # browsers; a drawing that fits in it is left as it is
+            viewport = ClippingPath()
+            viewport.moveTo(0, 0)
+            viewport.lineTo(width, 0)
+            viewport.lineTo(width, height)
+            viewport.lineTo(0, height)
+            viewport.closePath()
+            clipped = Group()
+            clipped.add(viewport)
+            clipped.add(fitted)
+            fitted = clipped
         group.add(fitted)
         return None
 
