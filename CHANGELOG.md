@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- A `<rect>` with only one radius, larger than half of its width or height, now has
+  its radii limited after the missing one is copied from the other. `rx="100"` on a
+  80 by 40 rect gave a radius of 40 by 100, which drew a distorted shape instead of
+  rounded ends as in browsers.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
