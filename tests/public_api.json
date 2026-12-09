@@ -424,6 +424,9 @@
   "TypedDict": {
    "what": "external"
   },
+  "USE_CHARS_PER_COST": {
+   "what": "constant 100"
+  },
   "Union": {
    "what": "external"
   },
@@ -524,6 +527,9 @@
   },
   "_clip_to_bounds": {
    "what": "callable(POSITIONAL_OR_KEYWORD:clipping, POSITIONAL_OR_KEYWORD:bounds)"
+  },
+  "_clone_cost": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:element)"
   },
   "_convert_palette_to_rgba": {
    "what": "callable(POSITIONAL_OR_KEYWORD:image)"
