@@ -147,6 +147,9 @@
 - A `fill` or `stroke` that is not a color, such as `fill="foo"`, is now ignored as in
   browsers: the shape takes the value it would inherit, or the default. It was not
   painted at all, so `fill="foo"` drew nothing instead of black (#620).
+- Many `<textPath>` elements that follow the same `<path>` now convert and sample it
+  once, not once for each reference. 200 references to a path of 2000 points took
+  1.7 s, and now take 0.09 s (#624).
 
 ## 2.5.0 (2026-11-27)
 

@@ -3047,6 +3047,7 @@ class SvgShapeConverter:
         self.svg_source_file = path
         self.preserve_space = False
         self.definitions: dict[str, Any] = {}
+        self._text_path_samplers: dict[str, Optional[PathSampler]] = {}
 
     @classmethod
     def get_handled_shapes(cls) -> list[str]:
@@ -3475,6 +3476,34 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             node = node.parent
         return False
 
+    def _text_path_sampler(self, ref: str, target: Any) -> Optional[PathSampler]:
+        """Return the sampler of the <path> a <textPath> follows, built once per id.
+
+        Converting and flattening the path is the costly part of a <textPath>, so
+        many references to one path would repeat it. The sampler is not changed
+        when glyphs are placed, so it can be shared.
+        """
+        if ref not in self._text_path_samplers:
+            self._text_path_samplers[ref] = self._build_text_path_sampler(target)
+        return self._text_path_samplers[ref]
+
+    def _build_text_path_sampler(self, target: Any) -> Optional[PathSampler]:
+        outline = self.convertPath(target)
+        if outline is None:
+            return None
+        path = outline.contents[-1]
+        group = Group()
+        if target.attrib.get("transform"):
+            self.applyTransformOnGroup(target.attrib["transform"], group)
+        a, b, c, d, e, f = group.transform
+        coords = path.points
+        moved = [
+            v
+            for x, y in zip(coords[::2], coords[1::2])
+            for v in (a * x + c * y + e, b * x + d * y + f)
+        ]
+        return PathSampler(flatten_path(path.operators, moved))
+
     def convertTextPath(
         self, path_node: Any, text_node: Any, preserve_space: bool
     ) -> Group:
@@ -3494,21 +3523,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         if target is None or node_name(target) != "path":
             logger.warning("Ignoring <textPath> with unusable href %r.", href)
             return gr
-        outline = self.convertPath(target)
-        if outline is None:
+        sampler = self._text_path_sampler(href[1:], target)
+        if sampler is None:
             return gr
-        path = outline.contents[-1]
-        group = Group()
-        if target.attrib.get("transform"):
-            self.applyTransformOnGroup(target.attrib["transform"], group)
-        a, b, c, d, e, f = group.transform
-        coords = path.points
-        moved = [
-            v
-            for x, y in zip(coords[::2], coords[1::2])
-            for v in (a * x + c * y + e, b * x + d * y + f)
-        ]
-        sampler = PathSampler(flatten_path(path.operators, moved))
 
         glyphs: list[tuple[str, float, Any]] = []
         for subnode, text, _is_tail in iter_text_node(path_node, preserve_space):

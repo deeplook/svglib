@@ -311,3 +311,54 @@ class TestTextPath:
         count = textpath_sheet.build_contact_sheet(out)
         assert count == len(textpath_sheet.sample_paths())
         assert out.read_bytes().startswith(b"%PDF")
+
+
+def _many_text_paths(count, path_attrs=""):
+    refs = '<text font-size="10"><textPath href="#p">abc</textPath></text>' * count
+    return drawing_from_svg(
+        f"""
+        <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">
+          <defs><path id="p" d="M10,50 L110,50 L110,100" {path_attrs}/></defs>
+          {refs}
+        </svg>
+        """
+    )
+
+
+def _positions(shape):
+    if hasattr(shape, "contents"):
+        return [pos for child in shape.contents for pos in _positions(child)]
+    return [(shape.text, shape.x)]
+
+
+@pytest.mark.parametrize("path_attrs", ["", 'transform="translate(5 7) rotate(10)"'])
+def test_text_path_is_sampled_once_for_all_references(monkeypatch, path_attrs):
+    calls = []
+    original = svglib.flatten_path
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(svglib, "flatten_path", counting)
+    one = _many_text_paths(1, path_attrs)
+    assert len(calls) == 1
+    calls.clear()
+    twenty = _many_text_paths(20, path_attrs)
+    assert len(calls) == 1
+    # every reference is placed like the single one
+    single = _positions(one)
+    texts = [_positions(group) for group in twenty.contents[0].contents]
+    assert single and all(t == single for t in texts) and len(texts) == 20
+
+
+def test_text_path_to_a_path_without_length_draws_nothing_for_each_reference():
+    refs = '<text font-size="10"><textPath href="#p">abc</textPath></text>' * 5
+    drawing = drawing_from_svg(
+        f"""
+        <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">
+          <defs><path id="p" d="M10,50"/></defs>{refs}
+        </svg>
+        """
+    )
+    assert _positions(drawing) == []
