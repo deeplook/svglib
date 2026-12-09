@@ -410,7 +410,8 @@ class _VarExpansion:
 
     def __init__(self) -> None:
         self.replacements_left = _MAX_VAR_REPLACEMENTS
-        # (id of the node that declares it, name) -> its value, or None if invalid
+        # (id of the node that declares it, name) -> its value; an invalid one is
+        # not kept, as it can depend on the budget of the expansion that found it
         self.resolved: dict[tuple[int, str], Optional[str]] = {}
 
 
@@ -652,12 +653,18 @@ class AttributeConverter:
             value = node.attrib.get(_CUSTOM_PROPERTY_PREFIX + name)
             if value is not None:
                 key = (id(node), name)
-                if key not in expansion.resolved:
-                    # Its own var() are those of the node that declares it
-                    expansion.resolved[key] = self._substitute_var(
-                        node, value.strip(), depth + 1, expansion
-                    )
-                return expansion.resolved[key]
+                if key in expansion.resolved:
+                    return expansion.resolved[key]
+                # Its own var() are those of the node that declares it
+                resolved = self._substitute_var(
+                    node, value.strip(), depth + 1, expansion
+                )
+                if resolved is not None:
+                    # Only a value is kept: None can also mean that this expansion
+                    # ran out of replacements or depth, which says nothing about
+                    # the other elements that reference the property.
+                    expansion.resolved[key] = resolved
+                return resolved
             node = node.parent
         return None
 
