@@ -101,6 +101,7 @@ from .utils import (
     flatten_path,
     normalise_svg_path,
     place_glyphs_on_path,
+    separate_numbers,
 )
 
 # SVG user units are px; ReportLab works in points.  1 px = 0.75 pt (96 dpi / 72 dpi).
@@ -141,6 +142,10 @@ class _GradientDef(_GradientDefBase, total=False):
     r: float
     fx: float
     fy: float
+    # The geometry keys that the element wrote as a percentage, as a fraction. A
+    # gradient in user space units takes them of the viewport, once the units are
+    # known, as the gradient it refers to by href can set them
+    percents: dict[str, float]
 
 
 def _convert_palette_to_rgba(image: PILImage.Image) -> PILImage.Image:
@@ -222,10 +227,13 @@ DATA_URI_IMAGE_FORMATS = ("PNG", "JPEG")
 
 # Max number of <use> expansions per document, external SVGs included.
 MAX_USE_EXPANSIONS = 10_000
-# Max number of elements cloned by all <use> expansions of a document, external
+# Max cost of the elements cloned by all <use> expansions of a document, external
 # SVGs included. Every expansion copies and renders its whole target, so the
-# number of expansions alone doesn't bound the work.
+# number of expansions alone doesn't bound the work. An element costs 1, plus 1 for
+# each USE_CHARS_PER_COST characters of its attributes and text, as a long `d`
+# or `points` costs more to copy and to convert than a short one.
 MAX_USE_CLONED_ELEMENTS = 20_000
+USE_CHARS_PER_COST = 100
 
 logger = logging.getLogger(__name__)
 
@@ -338,6 +346,39 @@ class ClippingPath(Path):
         return props
 
 
+class _BoundingBoxClippingPath(ClippingPath):
+    """A clipping path whose coordinates are fractions of the clipped bounding box.
+
+    It stands for a <clipPath> with clipPathUnits="objectBoundingBox". It is
+    replaced by a ClippingPath in user units once the bounding box is known.
+    """
+
+
+def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
+    """Return the clipping path in user units, in the bounding box of its element.
+
+    A clipping path in the units of the bounding box is stretched with the box:
+    its coordinates are fractions of the width and the height. Any other
+    clipping path is returned as it is.
+    """
+    if not isinstance(clipping, _BoundingBoxClippingPath):
+        return clipping
+    x0, y0, x1, y1 = bounds
+    width, height = x1 - x0, y1 - y0
+    if not width or not height:
+        # an element without area has no bounding box and is not drawn
+        nothing = ClippingPath()
+        nothing.moveTo(0, 0)
+        nothing.closePath()
+        return nothing
+    result = ClippingPath(copy_from=clipping)
+    result.points = [
+        x0 + value * width if i % 2 == 0 else y0 + value * height
+        for i, value in enumerate(clipping.points)
+    ]
+    return result
+
+
 # CSS named colors that ReportLab lacks or defines differently (CSS Color 4).
 _CSS_NAMED_COLORS = {
     "darkseagreen": "#8fbc8f",  # ReportLab: #8fbc8b
@@ -373,6 +414,8 @@ class _VarExpansion:
         self.resolved: dict[tuple[int, str], Optional[str]] = {}
 
 
+# rgb(), rgba(), hsl() and hsla(), without the "a" in the first group
+_RGB_HSL_RE = re.compile(r"(rgb|hsl)a?\((.*)\)")
 # An hsl() hue may have an angle unit (CSS Color 4 §7); ReportLab only reads numbers.
 _HSL_HUE_ANGLE_RE = re.compile(
     r"(hsla?\(\s*)([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(deg|grad|rad|turn)"
@@ -445,20 +488,38 @@ def _expand_font_shorthand(declarations: dict[str, str]) -> dict[str, str]:
     return expanded
 
 
-def _parse_declarations(content: Any) -> dict[str, str]:
+def _parse_declarations_with_importance(
+    content: Any,
+) -> tuple[dict[str, str], set[str]]:
     """Parse CSS declarations (a style attribute or a rule body) into a dict.
 
     Uses tinycss2 rather than splitting on ":" and ";", so values that contain
     those characters, such as ``url(http://...)`` or a data URL, stay intact.
-    Malformed declarations are skipped.
+    Malformed declarations are skipped. Property names are lowercased, as CSS
+    ignores their case, except for custom properties such as ``--Color``. The
+    names of the ``!important`` declarations are returned too: as in CSS, a later
+    declaration of the same property does not replace an important one, unless it
+    is important too.
     """
-    return {
-        decl.name: tinycss2.serialize(decl.value).strip()
-        for decl in tinycss2.parse_declaration_list(
-            content, skip_comments=True, skip_whitespace=True
-        )
-        if decl.type == "declaration"
-    }
+    declarations: dict[str, str] = {}
+    important: set[str] = set()
+    for decl in tinycss2.parse_declaration_list(
+        content, skip_comments=True, skip_whitespace=True
+    ):
+        if decl.type != "declaration":
+            continue
+        name = decl.name if decl.name.startswith("--") else decl.lower_name
+        if name in important and not decl.important:
+            continue
+        declarations[name] = tinycss2.serialize(decl.value).strip()
+        if decl.important:
+            important.add(name)
+    return declarations, important
+
+
+def _parse_declarations(content: Any) -> dict[str, str]:
+    """Parse CSS declarations into a dict, without their importance."""
+    return _parse_declarations_with_importance(content)[0]
 
 
 class CSSMatcher(cssselect2.Matcher):
@@ -475,12 +536,21 @@ class CSSMatcher(cssselect2.Matcher):
         )
 
         for rule in rules:
-            if not rule.prelude or rule.type == "at-rule":
+            if rule.type != "qualified-rule" or not rule.prelude:
                 continue
-            selectors = cssselect2.compile_selector_list(rule.prelude)
+            try:
+                selectors = cssselect2.compile_selector_list(rule.prelude)
+            except cssselect2.SelectorError:
+                # A rule with an invalid selector is skipped, as in browsers
+                logger.warning(
+                    "Ignoring a CSS rule with an invalid selector: %s",
+                    tinycss2.serialize(rule.prelude).strip(),
+                )
+                continue
             selector_string = tinycss2.serialize(rule.prelude)
-            content_dict = _expand_font_shorthand(_parse_declarations(rule.content))
-            payload = (selector_string, content_dict)
+            declarations, important = _parse_declarations_with_importance(rule.content)
+            content_dict = _expand_font_shorthand(declarations)
+            payload = (selector_string, content_dict, important)
             for selector in selectors:
                 self.add_selector(selector, payload)
 
@@ -523,12 +593,20 @@ class AttributeConverter:
         """Copy CSS rules and the 'style' attribute onto the node's attributes."""
         if not svgNode.attrib.get("__rules_applied", False):
             # Apply global styles...
+            rules_important: set[str] = set()
             if self.css_rules is not None:
-                svgNode.apply_rules(self.css_rules)
+                rules_important = svgNode.apply_rules(self.css_rules)
             # ...and locally defined
             if svgNode.attrib.get("style"):
-                attrs = self.parseMultiAttributes(svgNode.attrib.get("style"))
+                declarations, important = _parse_declarations_with_importance(
+                    svgNode.attrib.get("style")
+                )
+                attrs = _expand_font_shorthand(declarations)
                 for key, val in attrs.items():
+                    # an important rule wins over the style attribute, unless
+                    # that is important too
+                    if key in rules_important and key not in important:
+                        continue
                     # lxml nodes cannot accept attributes starting with '-'
                     if key.startswith("--"):
                         svgNode.attrib[_CUSTOM_PROPERTY_PREFIX + key] = val
@@ -714,7 +792,7 @@ class AttributeConverter:
             bi, bj = brackets[i], brackets[i + 1]
             subline = line[bi + 1 : bj]
             subline = subline.strip()
-            subline = subline.replace(",", " ")
+            subline = separate_numbers(subline.replace(",", " "))
             subline = re.sub(r"[ \t\r\n]+", ",", subline)
             try:
                 if "," in subline:
@@ -865,6 +943,7 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if text == "smaller":
             return em_base / 1.2
 
+        text = text.lower()  # units are case-insensitive, such as Q and PX
         if text.endswith("%"):
             if self.main_box is None:
                 logger.error("Unable to resolve percentage unit without a main box")
@@ -874,10 +953,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                     "Unable to resolve percentage unit without knowing the node name"
                 )
                 return float(text[:-1])
-            if attr_name in ("x", "cx", "x1", "x2", "width"):
+            if attr_name in ("x", "cx", "x1", "x2", "width", "rx", "dx"):
                 full = self.main_box.width
-            elif attr_name in ("y", "cy", "y1", "y2", "height"):
+            elif attr_name in ("y", "cy", "y1", "y2", "height", "ry", "dy"):
                 full = self.main_box.height
+            elif attr_name in ("r", "stroke-width"):
+                # the normalized diagonal of the viewport, as the SVG spec says
+                full = math.sqrt((self.main_box.width**2 + self.main_box.height**2) / 2)
             else:
                 logger.error(
                     "Unable to detect if node %r is width or height", attr_name
@@ -959,9 +1041,14 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             parent_size = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
         if not value or value == "inherit":
             return parent_size
-        if value.endswith("%"):
-            return float(value[:-1]) / 100 * parent_size
-        return cast(float, self.convertLength(value, em_base=parent_size))
+        try:
+            if value.endswith("%"):
+                return float(value[:-1]) / 100 * parent_size
+            return cast(float, self.convertLength(value, em_base=parent_size))
+        except ValueError:
+            # An invalid value is ignored, as in browsers: the size is inherited
+            logger.warning("Ignoring invalid font-size %r", value)
+            return parent_size
 
     def convertLengthList(self, svgAttr: str) -> list[Union[float, list[float]]]:
         """Convert a space-separated list of lengths into a list of floats."""
@@ -1009,15 +1096,15 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             value = float(svgAttr)
         return min(max(value, 0.0), 1.0)
 
-    def convertFillRule(self, svgAttr: str) -> Union[int, str]:
-        """Convert an SVG fill-rule string to a ReportLab fill rule."""
-        return cast(
-            Union[int, str],
-            {
-                "nonzero": FILL_NON_ZERO,
-                "evenodd": FILL_EVEN_ODD,
-            }.get(svgAttr, ""),
-        )
+    def convertFillRule(self, svgAttr: str) -> int:
+        """Convert an SVG fill-rule string to a ReportLab fill rule.
+
+        An unknown keyword is ignored, as in CSS, so the default (non-zero) applies.
+        """
+        return {
+            "nonzero": FILL_NON_ZERO,
+            "evenodd": FILL_EVEN_ODD,
+        }.get(svgAttr.strip().lower(), FILL_NON_ZERO)
 
     def convertColor(self, svgAttr: str) -> Any:
         """Convert an SVG color string to a ReportLab color object.
@@ -1060,9 +1147,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         else:
             # Should handle pcmyk|cmyk|rgb|hsl values (including 'a' for alpha)
             color = colors.cssParse(
-                _HSL_HUE_ANGLE_RE.sub(
-                    lambda m: m[1] + f"{float(m[2]) * _DEGREES_PER_ANGLE_UNIT[m[3]]:g}",
-                    keyword,
+                _legacy_color_function(
+                    _HSL_HUE_ANGLE_RE.sub(
+                        lambda m: (
+                            m[1] + f"{float(m[2]) * _DEGREES_PER_ANGLE_UNIT[m[3]]:g}"
+                        ),
+                        keyword,
+                    )
                 )
             )
             if color is None and keyword in _CSS_NAMED_COLORS:
@@ -1081,11 +1172,11 @@ class Svg2RlgAttributeConverter(AttributeConverter):
 
     def convertLineJoin(self, svgAttr: str) -> int:
         """Convert an SVG stroke-linejoin string to a ReportLab line join."""
-        return {"miter": 0, "round": 1, "bevel": 2}[svgAttr]
+        return {"miter": 0, "round": 1, "bevel": 2}[svgAttr.strip().lower()]
 
     def convertLineCap(self, svgAttr: str) -> int:
         """Convert an SVG stroke-linecap string to a ReportLab line cap."""
-        return {"butt": 0, "round": 1, "square": 2}[svgAttr]
+        return {"butt": 0, "round": 1, "square": 2}[svgAttr.strip().lower()]
 
     def convertDashArray(self, svgAttr: str) -> list[float]:
         """Convert an SVG stroke-dasharray string to a list of dash lengths.
@@ -1107,6 +1198,10 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if len(flat) % 2 == 1:
             flat = flat * 2
         return flat
+
+    def convertStrokeWidth(self, svgAttr: str) -> Union[float, list[float]]:
+        """Convert an SVG stroke-width string to a length."""
+        return self.convertLength(svgAttr, attr_name="stroke-width")
 
     def convertDashOffset(self, svgAttr: str) -> Union[float, list[float]]:
         """Convert an SVG stroke-dashoffset string to a length."""
@@ -1180,16 +1275,24 @@ class NodeTracker(cssselect2.ElementWrapper):
         """Forward attribute access to the wrapped lxml node."""
         return getattr(self.etree_element, name)
 
-    def apply_rules(self, rules: Any) -> None:
+    def apply_rules(self, rules: Any) -> set[str]:
         """Apply CSS rules to the wrapped node.
 
         Args:
             rules: A CSSMatcher object containing the styles to apply.
+
+        Returns:
+            The names of the properties that an ``!important`` rule has set.
         """
         matches = rules.match(self)
+        important: set[str] = set()
         for match in matches:
-            attr_dict = match[3][1]
+            _, attr_dict, match_important = match[3]
             for attr, val in attr_dict.items():
+                if attr in important and attr not in match_important:
+                    continue
+                if attr in match_important:
+                    important.add(attr)
                 if attr.startswith("--"):
                     # lxml nodes cannot accept attributes starting with '-'
                     attr = _CUSTOM_PROPERTY_PREFIX + attr
@@ -1199,12 +1302,24 @@ class NodeTracker(cssselect2.ElementWrapper):
                     pass
         # Set marker on the node to not apply rules more than once
         self.etree_element.set("__rules_applied", "1")
+        return important
 
 
 class CircularRefError(Exception):
     """Exception raised for circular references in SVG files."""
 
     pass
+
+
+def _clone_cost(element: Any) -> int:
+    """Return the cost of cloning an element and its descendants."""
+    cost = 0
+    for item in element.iter():
+        size = len(item.text or "")
+        for name, value in item.attrib.items():
+            size += len(name) + len(value)
+        cost += 1 + size // USE_CHARS_PER_COST
+    return cost
 
 
 class _UseExpansionCounter:
@@ -1225,12 +1340,12 @@ class _UseExpansionCounter:
         if self.exhausted:
             # Expansions already under way when the budget ran out.
             return False
-        self.cloned_elements += sum(1 for _ in element.iter())
+        self.cloned_elements += _clone_cost(element)
         if self.cloned_elements > MAX_USE_CLONED_ELEMENTS:
             self.exhausted = True
             logger.error(
                 "Too many <use> and <image> expansions (more than %d cloned "
-                "elements), skipping the rest",
+                "elements, counting their attribute sizes), skipping the rest",
                 MAX_USE_CLONED_ELEMENTS,
             )
             return False
@@ -1291,6 +1406,11 @@ class ExternalSVG:
 
 
 _BEZIER_KAPPA = 0.5523  # cubic bezier constant for circle approximation
+
+# A paint with a fallback: a url() followed by a color or "none"
+_URL_FALLBACK_RE = re.compile(
+    r"""(url\(\s*(?:"[^"]*"|'[^']*'|[^)"'\s]*)\s*\))\s+(\S.*)""", re.IGNORECASE
+)
 
 # Match values: url(#name), url('#name'), url("#name"), url( "#name" )
 _GRADIENT_URL_RE = re.compile(r"""url\(\s*(['"]?)#([^'"]+?)\1\s*\)""")
@@ -1432,10 +1552,12 @@ class LinearGradientShape(DirectDraw):
         positions: list[float],
         extend: bool = True,
         transform: Optional[tuple[float, ...]] = None,
+        alpha: float = 1.0,
     ) -> None:
         """Store the clip shape, gradient axis, colours and stop positions.
 
         The axis is in the space that ``transform``, if any, maps to the user space.
+        The gradient is painted with the opacity ``alpha``.
         """
         self._clip_shape = clip_shape
         self._x0, self._y0 = x0, y0
@@ -1444,6 +1566,7 @@ class LinearGradientShape(DirectDraw):
         self._positions = positions
         self._extend = extend
         self._transform = transform
+        self._alpha = alpha
 
     def drawDirectly(self, renderer: Any) -> None:
         """Paint the linear gradient into the clipped region on the PDF canvas."""
@@ -1453,6 +1576,7 @@ class LinearGradientShape(DirectDraw):
             canvas.clipPath(pdfPath, fill=1, stroke=0)
             if self._transform:
                 canvas.transform(*self._transform)
+            canvas.setFillAlpha(self._alpha)
             canvas.linearGradient(
                 self._x0,
                 self._y0,
@@ -1482,11 +1606,12 @@ class RadialGradientShape(DirectDraw):
         positions: list[float],
         extend: bool = True,
         transform: Optional[tuple[float, ...]] = None,
+        alpha: float = 1.0,
     ) -> None:
         """Store the clip shape, centre, radius, colours and stop positions.
 
         The centre is in the space that ``transform``, if any, maps to the user
-        space.
+        space. The gradient is painted with the opacity ``alpha``.
         """
         self._clip_shape = clip_shape
         self._cx, self._cy, self._r = cx, cy, r
@@ -1494,6 +1619,7 @@ class RadialGradientShape(DirectDraw):
         self._positions = positions
         self._extend = extend
         self._transform = transform
+        self._alpha = alpha
 
     def drawDirectly(self, renderer: Any) -> None:
         """Paint the radial gradient into the clipped region on the PDF canvas."""
@@ -1503,6 +1629,7 @@ class RadialGradientShape(DirectDraw):
             canvas.clipPath(pdfPath, fill=1, stroke=0)
             if self._transform:
                 canvas.transform(*self._transform)
+            canvas.setFillAlpha(self._alpha)
             canvas.radialGradient(
                 self._cx,
                 self._cy,
@@ -1557,6 +1684,7 @@ class SvgRenderer:
         )
         self._external_svgs: dict[str, ExternalSVG] = {}
         self._use_expansions = _UseExpansionCounter()
+        self._clip_paths: dict[str, Optional[Any]] = {}
         self._use_stack: list[str] = []  # Targets being expanded, to detect cycles.
         self.attrConverter.css_rules = CSSMatcher()
 
@@ -1564,7 +1692,11 @@ class SvgRenderer:
         """Resolve and store the root font-size, used to convert rem units."""
         fs_str = self.attrConverter.findAttr(root_node, "font-size")
         if fs_str:
-            fs_px = self.attrConverter.convertLength(fs_str)
+            try:
+                fs_px = self.attrConverter.convertLength(fs_str)
+            except ValueError:
+                logger.warning("Ignoring invalid font-size %r", fs_str)
+                return
             if fs_px:
                 self.attrConverter.root_font_size = float(fs_px)  # type: ignore[arg-type]
 
@@ -1609,6 +1741,7 @@ class SvgRenderer:
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
+        self._empty_non_invertible_groups(main_group)
         main_group.translate(0 - view_box.x, -view_box.height - view_box.y)
 
         width, height = self.shape_converter.convert_length_attrs(
@@ -1617,6 +1750,22 @@ class SvgRenderer:
         drawing = Drawing(width * PX_TO_PT, height * PX_TO_PT)
         drawing.add(main_group)
         return drawing
+
+    @staticmethod
+    def _empty_non_invertible_groups(root: Group) -> None:
+        """Remove the content of the groups with a transform like ``scale(0)``.
+
+        An element with such a transform is not rendered, and ReportLab raises
+        ZeroDivisionError when it inverts the matrix while drawing.
+        """
+        pending = [root]
+        while pending:
+            group = pending.pop()
+            a, b, c, d = group.transform[:4]
+            if a * d - b * c == 0:
+                group.contents = []
+                group.transform = (1, 0, 0, 1, 0, 0)
+            pending.extend(item for item in group.contents if isinstance(item, Group))
 
     def renderNode(self, node: NodeTracker, parent: Optional[Group] = None) -> None:
         """Render a single SVG node and add it to a parent group.
@@ -1710,11 +1859,19 @@ class SvgRenderer:
             visibility = self.attrConverter.findAttr(node, "visibility")
             if item and display != "none" and visibility not in ("hidden", "collapse"):
                 fill_val = self.attrConverter.findAttr(node, "fill")
-                m = _GRADIENT_URL_RE.fullmatch(fill_val.strip()) if fill_val else None
+                m = None
+                if fill_val:
+                    fill_val = fill_val.strip()
+                    # the reference can be followed by a fallback color
+                    fallback = _URL_FALLBACK_RE.match(fill_val)
+                    reference = fallback.group(1) if fallback else fill_val
+                    m = _GRADIENT_URL_RE.fullmatch(reference)
                 if m:
                     grad_id = m.group(2)
                     grad_def = self._resolve_gradient(grad_id)
                     if grad_def is not None:
+                        # the gradient replaces a fallback color
+                        _clear_fill(item)
                         item = self._apply_gradient_fill(item, grad_def)
                 parent.add(item)
         else:
@@ -1748,40 +1905,18 @@ class SvgRenderer:
         grad_type = node_name(node)  # "linearGradient" or "radialGradient"
 
         def _float_attr(attr: str) -> Optional[float]:
-            """Return a gradient geometry attribute as a float, resolving percent.
+            """Return a gradient geometry attribute as a float; percent as a fraction.
 
             None if the element does not set it: the gradient it refers to by href
             can, and else the default is used when the gradient is painted.
             """
             raw = node.attrib.get(attr, "").strip()
-            if (
-                raw.endswith("%")
-                and node.attrib.get("gradientUnits") == "userSpaceOnUse"
-                and (main_box := self.attrConverter.main_box) is not None
-            ):
-                # a percentage of the viewport, in user units: of its width for x,
-                # of its height for y and of the normalized diagonal for a radius
-                try:
-                    fraction = float(raw[:-1]) / 100.0
-                except ValueError:
-                    return None
-                if attr in ("x1", "x2", "cx", "fx"):
-                    return fraction * main_box.width
-                if attr in ("y1", "y2", "cy", "fy"):
-                    return fraction * main_box.height
-                return (
-                    fraction
-                    * math.hypot(main_box.width, main_box.height)
-                    / math.sqrt(2)
-                )
             try:
                 return float(raw[:-1]) / 100.0 if raw.endswith("%") else float(raw)
             except ValueError:
                 return None
 
-        href = node.attrib.get("{http://www.w3.org/1999/xlink}href") or node.attrib.get(
-            "href", ""
-        )
+        href = _href_of(node)
         href_id = href.lstrip("#") if href.startswith("#") else None
 
         # Collect stop elements (direct children with tag "stop")
@@ -1831,7 +1966,9 @@ class SvgRenderer:
                     or "1"
                 )
             try:
-                opacity = float(stop_opacity_str)
+                opacity = self.attrConverter.convertOpacity(
+                    _without_important(stop_opacity_str)
+                )
             except (ValueError, TypeError):
                 opacity = 1.0
 
@@ -1864,10 +2001,14 @@ class SvgRenderer:
             if grad_type == "linearGradient"
             else ("cx", "cy", "r", "fx", "fy")
         )
+        percents: dict[str, float] = {}
         for name in names:
             value = _float_attr(name)
             if value is not None:
                 grad_def[name] = value  # type: ignore[literal-required]
+                if node.attrib[name].strip().endswith("%"):
+                    percents[name] = value
+        grad_def["percents"] = percents
 
         self.gradient_defs[grad_id] = grad_def
 
@@ -1890,8 +2031,45 @@ class SvgRenderer:
                 if k == "stops" and not v:
                     continue  # inherit parent's stops
                 merged[k] = v
+            # A value that the element sets is a percentage only if it wrote one
+            merged["percents"] = {
+                name: fraction
+                for name, fraction in {
+                    **parent.get("percents", {}),
+                    **result.get("percents", {}),
+                }.items()
+                if name not in result or name in result.get("percents", {})
+            }
+            # The gradient that refers to the next one is the parent now
+            merged["href"] = parent.get("href")
             result = cast(_GradientDef, merged)
+        if result is not None and result.get("gradientUnits") == "userSpaceOnUse":
+            result = self._percents_of_viewport(result)
         return result
+
+    def _percents_of_viewport(self, grad_def: _GradientDef) -> _GradientDef:
+        """Return the gradient with the percentages of its geometry in user units.
+
+        In user space a percentage is of the viewport: of its width for x, of its
+        height for y and of the normalized diagonal for a radius.
+        """
+        main_box = self.attrConverter.main_box
+        percents = grad_def.get("percents")
+        if main_box is None or not percents:
+            return grad_def
+        resolved: dict[str, Any] = dict(grad_def)
+        for name, fraction in percents.items():
+            if name in ("x1", "x2", "cx", "fx"):
+                resolved[name] = fraction * main_box.width
+            elif name in ("y1", "y2", "cy", "fy"):
+                resolved[name] = fraction * main_box.height
+            else:
+                resolved[name] = (
+                    fraction
+                    * math.hypot(main_box.width, main_box.height)
+                    / math.sqrt(2)
+                )
+        return cast(_GradientDef, resolved)
 
     def _apply_gradient_fill(self, item: Any, grad_def: _GradientDef) -> Any:
         """Wrap a shape in a Group that paints the gradient fill then the stroke."""
@@ -1903,6 +2081,9 @@ class SvgRenderer:
         if not stops:
             return item
 
+        # The fill-opacity and the opacity of the shape
+        alpha = getattr(clip_shape, "fillOpacity", None)
+        alpha = 1.0 if alpha is None else alpha
         positions = [s[0] for s in stops]
         rl_colors = [s[1] for s in stops]
         spread = grad_def.get("spreadMethod", "pad").strip()
@@ -2022,7 +2203,15 @@ class SvgRenderer:
                             y1 + last * dy,
                         )
             grad_shape: DirectDraw = LinearGradientShape(
-                clip_shape, x1, y1, x2, y2, rl_colors, positions, transform=matrix
+                clip_shape,
+                x1,
+                y1,
+                x2,
+                y2,
+                rl_colors,
+                positions,
+                transform=matrix,
+                alpha=alpha,
             )
         else:
             cx = grad_def.get("cx", 0.5)
@@ -2043,7 +2232,14 @@ class SvgRenderer:
                     repeat_stops(0, last)
                     r *= last
             grad_shape = RadialGradientShape(
-                clip_shape, cx, cy, r, rl_colors, positions, transform=matrix
+                clip_shape,
+                cx,
+                cy,
+                r,
+                rl_colors,
+                positions,
+                transform=matrix,
+                alpha=alpha,
             )
 
         group = Group()
@@ -2064,13 +2260,16 @@ class SvgRenderer:
         Returns:
             The display value, or an empty string if it is not set.
         """
-        display = node.getAttribute("display")
-        style = node.getAttribute("style")
-        if style:
-            display = self.attrConverter.parseMultiAttributes(style).get(
-                "display", display
-            )
-        return display.strip()
+        return _display_of(node, self.attrConverter)
+
+    def _is_shape_in_error(self, node: NodeTracker) -> bool:
+        """Tell whether a node is a shape that is not drawn because of an error."""
+        name = node_name(node)
+        if name == "path":
+            return not _starts_with_moveto(node.getAttribute("d") or "")
+        if name in ("rect", "circle", "ellipse"):
+            return self.shape_converter.convertShape(name, node) is None
+        return False
 
     def get_clippath(self, node: NodeTracker) -> Optional[Any]:
         """Get the clipping path object referenced by a node's 'clip-path' attribute.
@@ -2110,7 +2309,9 @@ class SvgRenderer:
                 clip_rule_value = self.attrConverter.findAttr(child, "clip-rule")
                 clip_rule = FILL_NON_ZERO
                 if clip_rule_value:
-                    clip_rule_value = clip_rule_value.replace("!important", "").strip()
+                    clip_rule_value = (
+                        clip_rule_value.replace("!important", "").strip().lower()
+                    )
                     if clip_rule_value == "evenodd":
                         clip_rule = FILL_EVEN_ODD
 
@@ -2118,6 +2319,8 @@ class SvgRenderer:
                 valid_nodes = ["path", "rect", "circle", "ellipse", "polygon"]
                 if child_name in valid_nodes:
                     item = self.shape_converter.convertShape(child_name, child)
+                    if item is None:
+                        continue
 
                     # The transform will be applied in the get_shape_from_group
                     if isinstance(item, Group):
@@ -2154,10 +2357,33 @@ class SvgRenderer:
             logger.warning("Unable to find a clipping path with id %s", ref)
             return None
 
+        # The clipping path depends only on the <clipPath>, not on the element that
+        # refers to it, so it is built once per id. Rebuilding it for every
+        # reference made the cost grow with the number of references.
+        if ref not in self._clip_paths:
+            self._clip_paths[ref] = self._build_clippath(ref, find_shapes_from_node)
+        template = self._clip_paths[ref]
+        if template is None:
+            return None
+        return type(template)(copy_from=template)
+
+    def _build_clippath(self, ref: str, find_shapes_from_node: Any) -> Optional[Any]:
+        """Build the clipping path of the <clipPath> with the given id.
+
+        Args:
+            ref: The id of the <clipPath>.
+            find_shapes_from_node: The function collecting the shapes of a node.
+
+        Returns:
+            A ClippingPath, or None if the <clipPath> has no usable shape.
+        """
         found_shapes: list[Path] = []
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
-            if not any(True for _ in self.definitions[ref].iter_children()):
+            if all(
+                self._is_shape_in_error(child)
+                for child in self.definitions[ref].iter_children()
+            ):
                 # A <clipPath> without any shape clips everything away. ReportLab
                 # ignores a clipping path without points, so use one without area.
                 nothing = ClippingPath()
@@ -2167,16 +2393,24 @@ class SvgRenderer:
             return None
 
         combined_shape = found_shapes[0]
+        # Extend in place: rebuilding the lists for every shape made this loop
+        # quadratic in the number of shapes.
         for other in found_shapes[1:]:
-            combined_shape.points = [*combined_shape.points, *other.points]
-            combined_shape.operators = [*combined_shape.operators, *other.operators]
+            combined_shape.points.extend(other.points)
+            combined_shape.operators.extend(other.operators)
 
             if combined_shape.fillMode != other.fillMode:
                 logger.warning(
                     "Mixed clip-rule shapes within a single clip path is not supported."
                 )
 
-        return ClippingPath(copy_from=combined_shape)
+        clip_class = (
+            _BoundingBoxClippingPath
+            if self.definitions[ref].attrib.get("clipPathUnits", "").strip()
+            == "objectBoundingBox"
+            else ClippingPath
+        )
+        return clip_class(copy_from=combined_shape)
 
     def print_unused_attributes(self, node: NodeTracker) -> None:
         """Print any attributes that were not used during rendering.
@@ -2254,26 +2488,38 @@ class SvgRenderer:
             - A PIL Image object for raster images.
             - None if the target cannot be resolved.
         """
-        # Bare 'href' was introduced in SVG 2.
-        xlink_href = node.attrib.get(
-            "{http://www.w3.org/1999/xlink}href"
-        ) or node.attrib.get("href")
+        xlink_href = _href_of(node)
         if not xlink_href:
             return None
 
         # First handle any raster embedded image data
         match = re.match(r"^data:image/(jpe?g|png);base64", xlink_href)
         if match:
-            image_data = base64.decodebytes(
-                xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
-            )
-            bytes_stream = BytesIO(image_data)
+            try:
+                image_data = base64.decodebytes(
+                    xlink_href[(match.span(0)[1] + 1) :].encode("ascii")
+                )
+                bytes_stream = BytesIO(image_data)
 
-            return _convert_palette_to_rgba(
-                PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
-            )
+                image = PILImage.open(bytes_stream, formats=DATA_URI_IMAGE_FORMATS)
+                if image.format == "PNG":
+                    image.load()  # open() reads the header only
+                return _convert_palette_to_rgba(image)
+            except (
+                ValueError,
+                OSError,
+                SyntaxError,
+                PILImage.DecompressionBombError,
+            ):
+                # binascii.Error and UnicodeEncodeError are ValueErrors,
+                # PIL.UnidentifiedImageError is an OSError and Pillow raises
+                # SyntaxError for some broken PNG files
+                logger.warning("Ignoring an image with invalid data in a data URI.")
+                return None
 
         # From here, we can assume this is a path.
+        iri: Optional[str]
+        fragment: Optional[str]
         if "#" in xlink_href:
             iri, fragment = xlink_href.split("#", 1)
         else:
@@ -2392,11 +2638,8 @@ class SvgRenderer:
             # A viewBox that is not four numbers is invalid and ignored per the
             # SVG spec; fall through to the width/height fallback below.
         if default_box:
-            width, height = (
-                self.attrConverter.convertLength(
-                    svg_node.getAttribute(name), attr_name=name
-                )
-                for name in ("width", "height")
+            width, height = self.shape_converter.convert_length_attrs(
+                svg_node, "width", "height"
             )
             return Box(0, 0, width, height)
         return Box(0, 0, 0, 0)  # fallback
@@ -2515,8 +2758,56 @@ class SvgRenderer:
 
                 x_scale = y_scale = uniform_scale
             group.scale(x_scale, y_scale * (-1 if outermost else 1))
+            if not outermost and (view_box.x or view_box.y):
+                # The corner of the viewBox is the corner of the viewport (the
+                # outermost <svg> is moved by render())
+                group.translate(-view_box.x, -view_box.y)
+
+            if (
+                not outermost
+                and group.contents
+                and self._clips_overflow(node)
+                and self._overflows(group.getBounds(), (x or 0, y or 0, width, height))
+            ):
+                # What is outside of the viewport is not drawn, as in browsers; a
+                # drawing that fits in it is left as it is
+                viewport = ClippingPath()
+                viewport.moveTo(x or 0, y or 0)
+                viewport.lineTo((x or 0) + width, y or 0)
+                viewport.lineTo((x or 0) + width, (y or 0) + height)
+                viewport.lineTo(x or 0, (y or 0) + height)
+                viewport.closePath()
+                clipped = Group()
+                clipped.add(viewport)
+                clipped.add(group)
+                return clipped
 
         return group
+
+    @staticmethod
+    def _overflows(
+        bounds: tuple[float, float, float, float],
+        viewport: tuple[float, float, float, float],
+    ) -> bool:
+        """Tell whether bounds (x0, y0, x1, y1) go out of a viewport (x, y, w, h)."""
+        x0, y0, x1, y1 = bounds
+        x, y, width, height = viewport
+        tolerance = 1e-6
+        return (
+            x0 < x - tolerance
+            or y0 < y - tolerance
+            or x1 > x + width + tolerance
+            or y1 > y + height + tolerance
+        )
+
+    def _clips_overflow(self, node: NodeTracker) -> bool:
+        """Tell whether the content of a nested <svg> is clipped to its viewport.
+
+        It is, unless the overflow property is visible or auto. It is not inherited.
+        """
+        self.attrConverter._applyStyleRules(node)
+        overflow = node.getAttribute("overflow").replace("!important", "").strip()
+        return overflow.lower() not in ("visible", "auto")
 
     def renderG(self, node: NodeTracker, clipping: Optional[Any] = None) -> Any:
         """Render a <g> element into a ReportLab Group.
@@ -2531,10 +2822,12 @@ class SvgRenderer:
         getAttr = node.getAttribute
         id, transform = map(getAttr, ("id", "transform"))
         gr = Group()
-        if clipping:
-            gr.add(clipping)
         for child in node.iter_children():
             self.renderNode(child, parent=gr)
+        if clipping:
+            if isinstance(clipping, _BoundingBoxClippingPath) and gr.contents:
+                clipping = _clip_to_bounds(clipping, gr.getBounds())
+            gr.contents.insert(0, clipping)
 
         if transform:
             self.shape_converter.applyTransformOnGroup(transform, gr)
@@ -2554,8 +2847,9 @@ class SvgRenderer:
         sys_lang_prefix = sys_lang.split("_")[0]
 
         for child in node:
-            # requiredExtensions: svglib supports no external extensions
-            if child.attrib.get("requiredExtensions"):
+            # requiredExtensions: svglib supports no external extensions, and an
+            # empty value is false too
+            if child.attrib.get("requiredExtensions") is not None:
                 continue
             # requiredFeatures: all listed features must be supported
             required = child.attrib.get("requiredFeatures", "")
@@ -2564,10 +2858,11 @@ class SvgRenderer:
                 if not all(f.lower() in SUPPORTED_SVG_FEATURES for f in features):
                     continue
             # systemLanguage: at least one tag must match the system locale
-            sys_language = child.attrib.get("systemLanguage", "")
-            if sys_language:
+            # An empty value is false: it matches no language
+            sys_language = child.attrib.get("systemLanguage")
+            if sys_language is not None:
                 tags = [t.strip() for t in sys_language.split(",")]
-                if not any(t == sys_lang or t == sys_lang_prefix for t in tags):
+                if not any(t and t in (sys_lang, sys_lang_prefix) for t in tags):
                     continue
             # This child's conditions are satisfied — render it
             gr = Group()
@@ -2668,11 +2963,90 @@ class SvgRenderer:
                 # Append a copy of the referenced node as the <use> child (if not
                 # already done)
                 node.append(copy.deepcopy(item))
-            self.renderNode(list(node.iter_children())[-1], parent=group)
+            symbol = list(node.iter_children())[-1]
+            if node_name(symbol) == "svg":
+                self._render_used_svg(node, symbol, group)
+            else:
+                self.renderNode(symbol, parent=group)
+            if (
+                node_name(symbol) == "symbol"
+                and group.contents
+                and isinstance(group.contents[-1], Group)
+            ):
+                self._fit_symbol_to_viewport(node, symbol, group)
             self.apply_node_attr_to_group(node, group)
         finally:
             self._use_stack.pop()
         return group
+
+    def _render_used_svg(self, use: NodeTracker, svg: NodeTracker, group: Any) -> None:
+        """Render the <svg> that a <use> refers to, with the size of the <use>.
+
+        The width and height of the <use> replace those of the <svg> (SVG 2
+        section 5.6). Without them the <svg> keeps its own, and auto is ignored.
+        They are restored afterwards, as the copy can be referenced again.
+        """
+        self.attrConverter._applyStyleRules(use)
+        self.attrConverter._applyStyleRules(svg)
+        attrib = svg.etree_element.attrib
+        saved = {name: attrib.get(name) for name in ("width", "height")}
+        for name in saved:
+            value = _without_important(use.getAttribute(name) or "")
+            if value and value != "auto":
+                attrib[name] = value
+        try:
+            self.renderNode(svg, parent=group)
+        finally:
+            for name, original in saved.items():
+                if original is None:
+                    attrib.pop(name, None)
+                else:
+                    attrib[name] = original
+
+    def _fit_symbol_to_viewport(
+        self, use: NodeTracker, symbol: NodeTracker, group: Group
+    ) -> None:
+        """Map the viewBox of a <symbol> to the viewport that its <use> makes.
+
+        The viewport is the width and height of the <use>, which are 100% of the
+        parent viewport by default, with its corner at the x and y of the <use>.
+        The viewBox is scaled to it as preserveAspectRatio says, as for an <svg>.
+        """
+        view_box = self.get_box(symbol)
+        if not (view_box.width > 0 and view_box.height > 0):
+            return
+        width, height = self.shape_converter.convert_length_attrs(
+            use, "width", "height", defaults=(None,) * 2
+        )
+        main_box = self.attrConverter.main_box
+        if width is None:
+            width = main_box.width if main_box else view_box.width
+        if height is None:
+            height = main_box.height if main_box else view_box.height
+        x_scale = width / view_box.width
+        y_scale = height / view_box.height
+        tx = ty = 0.0
+        par = (symbol.getAttribute("preserveAspectRatio") or "xMidYMid meet").split()
+        align = par[0] if par else "xMidYMid"
+        if align != "none":
+            slice_ = len(par) > 1 and par[1] == "slice"
+            x_scale = y_scale = (max if slice_ else min)(x_scale, y_scale)
+            free_x = width - view_box.width * x_scale
+            free_y = height - view_box.height * y_scale
+            tx = (
+                0
+                if align.startswith("xMin")
+                else free_x
+                if "xMax" in align
+                else free_x / 2
+            )
+            ty = 0 if "YMin" in align else free_y if "YMax" in align else free_y / 2
+        fitted = Group()
+        fitted.add(group.contents.pop())
+        fitted.translate(tx, ty)
+        fitted.scale(x_scale, y_scale)
+        fitted.translate(-view_box.x, -view_box.y)
+        group.add(fitted)
         return None
 
 
@@ -2693,11 +3067,60 @@ class SvgShapeConverter:
         self.svg_source_file = path
         self.preserve_space = False
         self.definitions: dict[str, Any] = {}
+        self._text_path_samplers: dict[str, Optional[PathSampler]] = {}
 
     @classmethod
     def get_handled_shapes(cls) -> list[str]:
         """Return a list of SVG shape names that this converter can handle."""
         return [key[7:].lower() for key in dir(cls) if key.startswith("convert")]
+
+
+def _clear_fill(item: Any) -> None:
+    """Remove the fill of a shape, or of all the shapes in a group."""
+    if isinstance(item, Group):
+        for child in item.contents:
+            _clear_fill(child)
+    elif getattr(item, "fillColor", None) is not None:
+        item.fillColor = None
+
+
+def _href_of(node: Any) -> str:
+    """Return the link of a node, from 'href' or else from 'xlink:href'.
+
+    SVG 2 replaced 'xlink:href' with 'href', which wins when a node has both.
+    """
+    href = node.attrib.get("href")
+    if href is None:
+        href = node.attrib.get("{http://www.w3.org/1999/xlink}href", "")
+    return href
+
+
+def _starts_with_moveto(path_data: str) -> bool:
+    """Tell whether path data starts with a moveto, without which it is not drawn."""
+    return path_data.lstrip().startswith(("M", "m"))
+
+
+def _valid_paint(ac: Any, node: Any, name: str, value: Any, default: Any) -> Any:
+    """Skip a fill or stroke that is not a paint, as if it was not set.
+
+    A browser ignores such a value, so the shape takes the value it would
+    inherit, or the default.
+    """
+    skipped = False
+    while isinstance(value, str):
+        text = _without_important(value).strip()
+        if text.lower() == "none" or text.startswith("url("):
+            return value
+        if text and ac.convertColor(text) is not None:
+            return value
+        if not text:
+            return default if skipped else value
+        skipped = True
+        node = node.parent
+        if node is None:
+            return default
+        value = ac.findAttr(node, name)
+    return value
 
 
 def _without_important(value: Any) -> Any:
@@ -2733,7 +3156,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
         if clipping:
             group = Group()
-            group.add(clipping)
+            group.add(_clip_to_bounds(clipping, shape.getBounds()))
             group.add(shape)
             shape = group
 
@@ -2755,6 +3178,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         node: Any,
         *attrs: str,
         em_base: Optional[float] = None,
+        lists: bool = False,
         **kwargs: Any,
     ) -> list[float]:
         """Convert a list of length attributes from a node.
@@ -2764,6 +3188,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             *attrs: The names of the attributes to convert.
             em_base: The base font size for 'em' units; by default the font
                 size of the node, as in CSS.
+            lists: Whether an attribute may hold a list of lengths, as the x and y
+                of a text do. Otherwise a list is invalid and the default is used.
             **kwargs: Can include 'defaults' for fallback values.
 
         Returns:
@@ -2786,10 +3212,23 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 em_base = self.attrConverter.findFontSize(node)
             else:  # the root <svg>, an lxml element
                 em_base = self.attrConverter.root_font_size
-        return [
-            convLength(getAttr(attr), attr_name=attr, em_base=em_base, default=default)  # type: ignore
-            for attr, default in zip(attrs, defaults)
-        ]
+        lengths = []
+        for attr, default in zip(attrs, defaults):
+            value = getAttr(attr)
+            try:
+                length = convLength(
+                    value, attr_name=attr, em_base=em_base, default=default
+                )
+            except ValueError:
+                # An invalid value is ignored, as in browsers
+                logger.warning("Ignoring invalid length %s=%r", attr, value)
+                length = default
+            if isinstance(length, list) and not lists:
+                # Several numbers in an attribute of one length are invalid
+                logger.warning("Ignoring invalid length %s=%r", attr, value)
+                length = default
+            lengths.append(length)
+        return lengths  # type: ignore
 
     def convertLine(self, node: Any) -> Line:
         """Convert an SVG <line> element to a ReportLab Line."""
@@ -2802,36 +3241,75 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         x, y, width, height, rx, ry = self.convert_length_attrs(
             node, "x", "y", "width", "height", "rx", "ry"
         )
-        if rx > (width / 2):
-            rx = width / 2
-        if ry > (height / 2):
-            ry = height / 2
+        if width < 0 or height < 0:
+            # A negative size is an error, and the element is not drawn
+            logger.warning("Ignoring a <rect> with a negative width or height")
+            return None
+        # A negative radius is invalid, so it is as if it was missing
+        rx, ry = max(rx, 0), max(ry, 0)
+        # A missing radius is the other one, and then both are limited to half the size
         if rx and not ry:
             ry = rx
         elif ry and not rx:
             rx = ry
+        rx = min(rx, width / 2)
+        ry = min(ry, height / 2)
 
         return Rect(x, y, width, height, rx=rx, ry=ry)
 
-    def convertCircle(self, node: Any) -> Circle:
+    def convertCircle(self, node: Any) -> Optional[Circle]:
         """Convert an SVG <circle> element to a ReportLab Circle."""
         cx, cy, r = self.convert_length_attrs(node, "cx", "cy", "r")
+        if r < 0:
+            logger.warning("Ignoring a <circle> with a negative radius")
+            return None
         return Circle(cx, cy, r)
 
-    def convertEllipse(self, node: Any) -> Ellipse:
+    def convertEllipse(self, node: Any) -> Optional[Ellipse]:
         """Convert an SVG <ellipse> element to a ReportLab Ellipse."""
-        cx, cy, rx, ry = self.convert_length_attrs(node, "cx", "cy", "rx", "ry")
-        width, height = rx, ry
-        return Ellipse(cx, cy, width, height)
+        # A radius that is missing is the other one (SVG 2)
+        # "auto" is the same as a missing radius
+        given = [
+            name
+            for name in ("rx", "ry")
+            if node.getAttribute(name).strip().lower() not in ("", "auto")
+        ]
+        rx_name = "rx" if "rx" in given else "ry"
+        ry_name = "ry" if "ry" in given else "rx"
+        cx, cy = self.convert_length_attrs(node, "cx", "cy")
+        rx, ry = self.convert_length_attrs(node, rx_name, ry_name) if given else (0, 0)
+        if rx < 0 or ry < 0:
+            # A negative radius is invalid, so it is as if it was missing
+            rx, ry = (ry if rx < 0 else rx), (rx if ry < 0 else ry)
+            if rx < 0:
+                logger.warning("Ignoring an <ellipse> with negative radii")
+                return None
+        return Ellipse(cx, cy, rx, ry)
+
+    def _read_points(self, node: Any) -> list[float]:
+        """Read the ``points`` attribute, up to the first value that is invalid."""
+        values = separate_numbers(node.getAttribute("points").replace(",", " "))
+        points = []
+        for value in values.split():
+            try:
+                points.append(cast(float, self.attrConverter.convertLength(value)))
+            except ValueError:
+                # The points are drawn up to the error, as in browsers
+                logger.warning(
+                    "Ignoring the points of %r after an invalid value", value
+                )
+                break
+        return points
 
     def convertPolyline(self, node: Any) -> Optional[Any]:
         """Convert an SVG <polyline> element to a ReportLab PolyLine."""
-        points = node.getAttribute("points")
-        points = points.replace(",", " ")
-        points = points.split()
-        points = list(map(self.attrConverter.convertLength, points))
-        if len(points) % 2 != 0 or not points:
-            # Odd number of coordinates or no coordinates, invalid polyline
+        points = self._read_points(node)
+        if len(points) % 2:
+            # The points are drawn up to the error, so without the unpaired one
+            logger.warning("Ignoring the last coordinate of an odd number of points")
+            points.pop()
+        if not points:
+            # No coordinates, invalid polyline
             return None
 
         nudge_points(points)
@@ -2854,12 +3332,13 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
     def convertPolygon(self, node: Any) -> Optional[Polygon]:
         """Convert an SVG <polygon> element to a ReportLab Polygon."""
-        points = node.getAttribute("points")
-        points = points.replace(",", " ")
-        points = points.split()
-        points = list(map(self.attrConverter.convertLength, points))
-        if len(points) % 2 != 0 or not points:
-            # Odd number of coordinates or no coordinates, invalid polygon
+        points = self._read_points(node)
+        if len(points) % 2:
+            # The points are drawn up to the error, so without the unpaired one
+            logger.warning("Ignoring the last coordinate of an odd number of points")
+            points.pop()
+        if not points:
+            # No coordinates, invalid polygon
             return None
         nudge_points(points)
         shape = Polygon(points)
@@ -2890,8 +3369,13 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         fs = attrConv.findFontSize(node)  # user units, em_base
         x: list[float]
         y: list[float]
-        x, y = self.convert_length_attrs(node, "x", "y", em_base=fs)  # type: ignore
+        x, y = self.convert_length_attrs(  # type: ignore
+            node, "x", "y", em_base=fs, lists=True
+        )
         for subnode, text, is_tail in iter_text_node(node, preserve_space):
+            # Text with display="none" is not drawn and takes no space
+            if self._is_text_not_displayed(subnode, node):
+                continue
             if not is_tail and node_name(subnode) == "textPath":
                 gr.add(self.convertTextPath(subnode, node, preserve_space))
             if _is_inside_text_path(subnode, node):
@@ -2910,6 +3394,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     "dx",
                     "dy",
                     em_base=fs,
+                    lists=True,
                 )
                 has_x, has_y = (
                     subnode.attrib.get("x", "") != "",
@@ -2942,6 +3427,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 baseLineShift = cast(
                     float, attrConv.convertLength(baseLineShift_raw, em_base=fs)
                 )
+
+            # Hidden text is not drawn, but it still takes its space
+            visibility = attrConv.findAttr(subnode, "visibility")
+            hidden = visibility in ("hidden", "collapse")
 
             # User units, like the x coordinates these widths are added to.
             frag_lengths.append(stringWidth(text, ff, fs))
@@ -2979,7 +3468,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     self.applyStyleOnShape(shape, node)
                     if node_name(subnode) == "tspan":
                         self.applyStyleOnShape(shape, subnode)
-                    gr.add(shape)
+                    if not hidden:
+                        gr.add(shape)
                     last_x = new_x
                     last_y = new_y
                     last_char = char
@@ -2990,11 +3480,49 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 self.applyStyleOnShape(shape, node)
                 if node_name(subnode) == "tspan":
                     self.applyStyleOnShape(shape, subnode)
-                gr.add(shape)
+                if not hidden:
+                    gr.add(shape)
 
         gr.scale(1, -1)
 
         return gr
+
+    def _is_text_not_displayed(self, node: Any, text_node: Any) -> bool:
+        """Tell whether a node in a <text>, or one around it, has display="none"."""
+        while node is not None and node is not text_node:
+            self.attrConverter._applyStyleRules(node)
+            if _display_of(node, self.attrConverter) == "none":
+                return True
+            node = node.parent
+        return False
+
+    def _text_path_sampler(self, ref: str, target: Any) -> Optional[PathSampler]:
+        """Return the sampler of the <path> a <textPath> follows, built once per id.
+
+        Converting and flattening the path is the costly part of a <textPath>, so
+        many references to one path would repeat it. The sampler is not changed
+        when glyphs are placed, so it can be shared.
+        """
+        if ref not in self._text_path_samplers:
+            self._text_path_samplers[ref] = self._build_text_path_sampler(target)
+        return self._text_path_samplers[ref]
+
+    def _build_text_path_sampler(self, target: Any) -> Optional[PathSampler]:
+        outline = self.convertPath(target)
+        if outline is None:
+            return None
+        path = outline.contents[-1]
+        group = Group()
+        if target.attrib.get("transform"):
+            self.applyTransformOnGroup(target.attrib["transform"], group)
+        a, b, c, d, e, f = group.transform
+        coords = path.points
+        moved = [
+            v
+            for x, y in zip(coords[::2], coords[1::2])
+            for v in (a * x + c * y + e, b * x + d * y + f)
+        ]
+        return PathSampler(flatten_path(path.operators, moved))
 
     def convertTextPath(
         self, path_node: Any, text_node: Any, preserve_space: bool
@@ -3009,29 +3537,15 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         """
         attrConv = self.attrConverter
         gr = Group()
-        href = path_node.attrib.get(
-            "{http://www.w3.org/1999/xlink}href"
-        ) or path_node.attrib.get("href", "")
+        href = _href_of(path_node)
         # Only paths of the same document are followed.
         target = self.definitions.get(href[1:]) if href.startswith("#") else None
         if target is None or node_name(target) != "path":
             logger.warning("Ignoring <textPath> with unusable href %r.", href)
             return gr
-        outline = self.convertPath(target)
-        if outline is None:
+        sampler = self._text_path_sampler(href[1:], target)
+        if sampler is None:
             return gr
-        path = outline.contents[-1]
-        group = Group()
-        if target.attrib.get("transform"):
-            self.applyTransformOnGroup(target.attrib["transform"], group)
-        a, b, c, d, e, f = group.transform
-        coords = path.points
-        moved = [
-            v
-            for x, y in zip(coords[::2], coords[1::2])
-            for v in (a * x + c * y + e, b * x + d * y + f)
-        ]
-        sampler = PathSampler(flatten_path(path.operators, moved))
 
         glyphs: list[tuple[str, float, Any]] = []
         for subnode, text, _is_tail in iter_text_node(path_node, preserve_space):
@@ -3047,12 +3561,19 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
         advances = [advance for _, advance, _ in glyphs]
         offset_attr = path_node.attrib.get("startOffset", "").strip()
-        if offset_attr.endswith("%"):
-            start = float(offset_attr[:-1]) / 100 * sampler.length
-        elif offset_attr:
-            start = cast(float, attrConv.convertLength(offset_attr))
-        else:
-            start = 0.0
+        start = 0.0
+        try:
+            if offset_attr.endswith("%"):
+                start = float(offset_attr[:-1]) / 100 * sampler.length
+            elif offset_attr:
+                offset = attrConv.convertLength(offset_attr)
+                if isinstance(offset, float):
+                    start = offset
+                else:
+                    raise ValueError(offset_attr)
+        except ValueError:
+            # An invalid offset is ignored, as in browsers
+            logger.warning("Ignoring invalid startOffset=%r", offset_attr)
         anchor = attrConv.findAttr(path_node, "text-anchor")
         if anchor == "middle":
             start -= sum(advances) / 2
@@ -3082,6 +3603,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         d = node.get("d")
         if not d:
             return None
+        if not _starts_with_moveto(d):
+            # Path data starts with a moveto; without one nothing is drawn
+            logger.warning("Ignoring a path that does not start with a moveto")
+            return None
         normPath = normalise_svg_path(d)
         path = Path()
         points = path.points
@@ -3095,6 +3620,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             op: str
             nums: list[float]
             op, nums = normPath[i : i + 2]  # type: ignore
+
+            if lastop in ("Z", "z") and op not in ("m", "M", "Z", "z"):
+                # The next subpath starts where the closed one started
+                path.moveTo(*subpath_start)
 
             if op in ("m", "M") and i > 0 and path.operators[-1] != _CLOSEPATH:
                 unclosed_subpath_pointers.append(len(path.operators))
@@ -3246,7 +3775,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         gr = Group()
         self.applyStyleOnShape(path, node)
 
-        if path.operators[-1] != _CLOSEPATH:
+        if path.operators and path.operators[-1] != _CLOSEPATH:
             unclosed_subpath_pointers.append(len(path.operators))
 
         if unclosed_subpath_pointers and path.fillColor is not None:
@@ -3254,8 +3783,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             # of the path with all subpaths closed, but without stroke.
             # https://bitbucket.org/rptlab/reportlab/issues/99/
             closed_path = NoStrokePath(copy_from=path)
-            for pointer in reversed(unclosed_subpath_pointers):
-                closed_path.operators.insert(pointer, _CLOSEPATH)
+            # Build the new operators in one pass, as an insert per subpath is
+            # quadratic in the number of subpaths. The pointers are increasing.
+            operators = path.operators
+            closed_operators = []
+            start = 0
+            for pointer in unclosed_subpath_pointers:
+                closed_operators.extend(operators[start:pointer])
+                closed_operators.append(_CLOSEPATH)
+                start = pointer
+            closed_operators.extend(operators[start:])
+            closed_path.operators = closed_operators
             gr.add(closed_path)
             path.fillColor = None
 
@@ -3348,7 +3886,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             (["fill-opacity"], "fillOpacity", "convertOpacity", [1]),
             (["fill-rule"], "fillMode", "convertFillRule", ["nonzero"]),
             (["stroke"], "strokeColor", "convertColor", ["none"]),
-            (["stroke-width"], "strokeWidth", "convertLength", ["1"]),
+            (["stroke-width"], "strokeWidth", "convertStrokeWidth", ["1"]),
             (["stroke-opacity"], "strokeOpacity", "convertOpacity", [1]),
             (["stroke-linejoin"], "strokeLineJoin", "convertLineJoin", ["0"]),
             (["stroke-linecap"], "strokeLineCap", "convertLineCap", ["0"]),
@@ -3396,14 +3934,25 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         else:
                             svgAttrValue = defaults[index]  # type: ignore
                     svgAttrValue = _without_important(svgAttrValue)
+                    if isinstance(svgAttrValue, str):
+                        # In "url(#id) blue" the color is painted if the
+                        # reference cannot be, and a gradient replaces it later
+                        fallback = _URL_FALLBACK_RE.match(svgAttrValue.strip())
+                        if fallback:
+                            svgAttrValue = fallback.group(2)
                     # CSS keywords are case-insensitive: "currentcolor", "CurrentColor".
                     if (
                         isinstance(svgAttrValue, str)
                         and svgAttrValue.lower() == "currentcolor"
                     ):
-                        # the color property may be !important too
+                        # the color property may be !important too; without one it is
+                        # black, the default of browsers, for stroke as for fill
                         svgAttrValue = _without_important(
-                            ac.findAttr(node.parent, "color") or defaults[index]
+                            ac.findAttr(node.parent, "color") or "black"
+                        )
+                    if svgAttrName in ("fill", "stroke"):
+                        svgAttrValue = _valid_paint(
+                            ac, node, svgAttrName, svgAttrValue, defaults[index]
                         )
                     svgAttrValues.append(svgAttrValue)
                 try:
@@ -3421,6 +3970,18 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                             exc_type,
                         )
                     )
+        dash_array = getattr(shape, "strokeDashArray", None)
+        if dash_array and shape.__class__ != String:
+            offset = ac.findAttr(node, "stroke-dashoffset")
+            if offset != "" or not only_explicit:
+                try:
+                    phase = ac.convertDashOffset(_without_important(offset or "0"))
+                except (AttributeError, KeyError, ValueError):
+                    phase = 0
+                # The pattern repeats, and a negative offset moves it backwards.
+                phase %= sum(dash_array)
+                if phase:
+                    shape.strokeDashArray = [phase, dash_array]
         if shape.__class__ == String and not (
             only_explicit and ac.findAttr(node, "font-size") == ""
         ):
@@ -3438,6 +3999,25 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     shape.strokeOpacity *= opacity
         if getattr(shape, "fillOpacity", None) is not None and shape.fillColor:
             shape.fillColor.alpha = shape.fillOpacity
+        if (getattr(shape, "strokeWidth", None) or 0) < 0:
+            # A negative stroke-width is invalid, so the value of the parent is used
+            # as in browsers, and PDF does not allow a negative line width
+            width: Union[float, list[float]] = 1
+            ancestor = getattr(node, "parent", None)
+            while ancestor is not None:
+                inherited = ac.findAttr(ancestor, "stroke-width")
+                if not inherited:
+                    break
+                try:
+                    candidate = ac.convertStrokeWidth(_without_important(inherited))
+                except ValueError:
+                    candidate = -1
+                if isinstance(candidate, float) and candidate >= 0:
+                    width = candidate
+                    break
+                ancestor = getattr(ancestor, "parent", None)
+            logger.warning("Ignoring a negative stroke-width")
+            shape.strokeWidth = width
         if getattr(shape, "strokeWidth", None) == 0:
             # Quoting from the PDF 1.7 spec:
             # A line width of 0 denotes the thinnest line that can be rendered at
@@ -3752,6 +4332,39 @@ def _oklab_color(keyword: str) -> Optional[colors.Color]:
     return colors.Color(*(srgb(channel) for channel in linear), opacity)
 
 
+def _legacy_color_function(keyword: str) -> str:
+    """Write an rgb() or hsl() color the way that ReportLab can read it.
+
+    CSS Color 4 allows spaces between the three values, with the alpha after a
+    "/", an alpha in any of the two forms, and rgb() or rgba() with or without
+    an alpha. ReportLab needs commas, a number as the alpha, and the "a" only
+    with an alpha. Any other value is returned as it is.
+    https://www.w3.org/TR/css-color-4/#rgb-functions
+    """
+    match = _RGB_HSL_RE.fullmatch(keyword)
+    if match is None:
+        return keyword
+    function, body = match.groups()
+    if "," in body:
+        parts = [part.strip() for part in body.split(",")]
+    else:
+        values, slash, alpha = body.partition("/")
+        parts = values.split()
+        if len(parts) != 3:
+            return keyword
+        if slash:
+            parts.append(alpha.strip())
+    if len(parts) == 4:
+        alpha = parts[3]
+        try:
+            opacity = float(alpha[:-1]) / 100 if alpha.endswith("%") else float(alpha)
+        except ValueError:
+            return keyword
+        parts[3] = f"{min(max(opacity, 0.0), 1.0):g}"
+        function += "a"
+    return f"{function}({','.join(parts)})"
+
+
 def _hwb_color(keyword: str) -> Optional[colors.Color]:
     """Convert hwb(H W B), with an optional "/ A", to sRGB.
 
@@ -3829,6 +4442,13 @@ def node_name(node: Any) -> Optional[str]:
         return cast(str, node.tag.split("}")[-1])
     except AttributeError:
         return None
+
+
+def _display_of(node: Any, attr_converter: Any) -> str:
+    """Return the 'display' value of a node, from its attribute or its style."""
+    # The cascade of the style sheets and the style attribute is in the attributes.
+    attr_converter._applyStyleRules(node)
+    return node.getAttribute("display").strip()
 
 
 def _is_inside_text_path(node: Any, text_node: Any) -> bool:

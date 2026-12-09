@@ -107,6 +107,52 @@ class TestGradients:
         assert grad["stops"][2][0] == 1.0
 
     @pytest.mark.parametrize(
+        "paint,expected",
+        [
+            pytest.param("url(#no) blue", colors.blue, id="color"),
+            pytest.param("url('#no') #00f", colors.blue, id="quoted"),
+            pytest.param("url(#no)  rgb(0, 0, 255)", colors.blue, id="rgb"),
+            pytest.param("url(#no) currentColor", colors.red, id="currentColor"),
+            pytest.param("url(#no) none", None, id="none"),
+            pytest.param("url(#no)", None, id="no-fallback"),
+        ],
+    )
+    @pytest.mark.parametrize("attribute", ["fill", "stroke"])
+    def test_paint_fallback_of_a_missing_reference(self, attribute, paint, expected):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" '
+            f'color="red"><rect width="9" height="9" {attribute}="{paint}"/></svg>'
+        )
+        [rect] = drawing.contents[0].contents
+        color = rect.fillColor if attribute == "fill" else rect.strokeColor
+        if expected is None:
+            assert color is None
+        else:
+            assert (color.red, color.green, color.blue) == (
+                expected.red,
+                expected.green,
+                expected.blue,
+            )
+
+    @pytest.mark.parametrize("paint", ["url(#g1) blue", "url(#g1) none"])
+    def test_gradient_with_a_fallback_is_painted(self, paint):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<linearGradient id="g1"><stop offset="0" stop-color="red"/>'
+            '<stop offset="1" stop-color="lime"/></linearGradient>'
+            f'<rect width="9" height="9" fill="{paint}"/></svg>'
+        )
+
+        def shapes(item):
+            yield item
+            for child in getattr(item, "contents", []):
+                yield from shapes(child)
+
+        found = list(shapes(drawing))
+        assert any(isinstance(item, LinearGradientShape) for item in found)
+        assert all(item.fillColor is None for item in found if isinstance(item, Rect))
+
+    @pytest.mark.parametrize(
         "before_defs, in_defs, after_defs",
         [
             pytest.param("", "{css}", "", id="style-in-defs"),
@@ -525,6 +571,80 @@ class TestGradients:
         assert {key: resolved.get(key) for key in expected} == pytest.approx(expected)
         assert len(resolved["stops"]) == 2
 
+    @pytest.mark.parametrize(
+        "gradients, expected",
+        [
+            pytest.param(
+                '<linearGradient id="c" x2="0.4">{}</linearGradient>'
+                '<linearGradient id="b" href="#c"/>'
+                '<linearGradient id="g" href="#b"/>',
+                {"x2": 0.4},
+                id="geometry-of-the-last",
+            ),
+            pytest.param(
+                '<linearGradient id="c" x1="0.1" spreadMethod="reflect">{}'
+                '</linearGradient><linearGradient id="b" href="#c" x2="0.4"/>'
+                '<linearGradient id="g" href="#b" x1="0.2"/>',
+                {"x1": 0.2, "x2": 0.4, "spreadMethod": "reflect"},
+                id="each-sets-one",
+            ),
+            pytest.param(
+                '<linearGradient id="d" gradientUnits="userSpaceOnUse">{}'
+                '</linearGradient><linearGradient id="c" href="#d"/>'
+                '<linearGradient id="b" href="#c"/>'
+                '<linearGradient id="g" href="#b"/>',
+                {"gradientUnits": "userSpaceOnUse"},
+                id="four-gradients",
+            ),
+        ],
+    )
+    def test_gradient_chain_of_hrefs(self, gradients, expected):
+        """A gradient takes the stops and the attributes of every gradient in a chain.
+
+        The chain was followed one step only, so a gradient that refers to one that
+        refers to another had no stops, and was not painted.
+        """
+        from io import BytesIO
+
+        from svglib.svglib import SvgRenderer, load_svg_file
+
+        stops = (
+            '<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>'
+        )
+        svg_content = f"""<?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                <defs>{gradients.format(stops)}</defs>
+            </svg>""".encode()
+        renderer = SvgRenderer("")
+        renderer.render(load_svg_file(BytesIO(svg_content)))
+        resolved = renderer._resolve_gradient("g")
+        assert resolved is not None
+        assert {key: resolved.get(key) for key in expected} == pytest.approx(expected)
+        assert len(resolved["stops"]) == 2
+
+    def test_gradient_cycle_of_hrefs(self):
+        """Gradients that refer to each other do not make the lookup loop."""
+        from io import BytesIO
+
+        from svglib.svglib import SvgRenderer, load_svg_file
+
+        svg_content = b"""<?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                <defs>
+                    <linearGradient id="a" href="#b" x2="0.3"/>
+                    <linearGradient id="b" href="#c">
+                        <stop offset="0" stop-color="red"/>
+                    </linearGradient>
+                    <linearGradient id="c" href="#a" x1="0.1"/>
+                </defs>
+            </svg>"""
+        renderer = SvgRenderer("")
+        renderer.render(load_svg_file(BytesIO(svg_content)))
+        resolved = renderer._resolve_gradient("a")
+        assert resolved is not None
+        assert (resolved["x1"], resolved["x2"]) == pytest.approx((0.1, 0.3))
+        assert len(resolved["stops"]) == 1
+
     def test_radial_gradient_attributes_inherited_through_href(self):
         from io import BytesIO
 
@@ -594,6 +714,42 @@ class TestGradients:
             if found := TestGradients._gradient_shape(item):
                 return found
         return None
+
+    @pytest.mark.parametrize(
+        "paint, group, expected",
+        [
+            pytest.param('fill-opacity="0.5"', "", 0.5, id="fill-opacity"),
+            pytest.param('opacity="0.4"', "", 0.4, id="opacity"),
+            pytest.param('style="opacity: .3"', "", 0.3, id="style"),
+            pytest.param(
+                'fill-opacity="0.5" opacity="0.5"', "", 0.25, id="fill-opacity-opacity"
+            ),
+            pytest.param("", 'opacity="0.5"', 0.5, id="group"),
+            pytest.param("", "", 1, id="opaque"),
+        ],
+    )
+    @pytest.mark.parametrize("kind", ["linear", "radial"])
+    def test_gradient_fill_is_painted_with_the_opacity(
+        self, kind, paint, group, expected
+    ):
+        """The fill-opacity and the opacity of a shape apply to its gradient."""
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+              <defs>
+                <{kind}Gradient id="g">
+                  <stop offset="0" stop-color="red"/>
+                  <stop offset="1" stop-color="blue"/>
+                </{kind}Gradient>
+              </defs>
+              <g {group}>
+                <rect width="50" height="50" fill="url(#g)" {paint}/>
+              </g>
+            </svg>
+        """
+        )
+        gradient = self._gradient_shape(drawing)
+        assert gradient._alpha == pytest.approx(expected)
 
     @pytest.mark.parametrize(
         "gradient, spread, axis, positions, order",
@@ -1011,6 +1167,67 @@ class TestGradients:
             assert (shape._cx, shape._cy, shape._r) == pytest.approx(geometry)
 
     @pytest.mark.parametrize(
+        "gradients, geometry",
+        [
+            # the units are the ones of the gradient that it refers to
+            pytest.param(
+                '<linearGradient id="b" gradientUnits="userSpaceOnUse">{}'
+                '</linearGradient><linearGradient id="g" href="#b" x2="50%"/>',
+                (0, 0, 100, 0),
+                id="units-from-href",
+            ),
+            # the percentage is of the viewport, wherever it is written
+            pytest.param(
+                '<linearGradient id="b" gradientUnits="userSpaceOnUse" x2="50%">{}'
+                '</linearGradient><linearGradient id="g" href="#b"/>',
+                (0, 0, 100, 0),
+                id="percentage-from-href",
+            ),
+            pytest.param(
+                '<linearGradient id="b" x2="50%">{}</linearGradient>'
+                '<linearGradient id="g" href="#b" gradientUnits="userSpaceOnUse"/>',
+                (0, 0, 100, 0),
+                id="percentage-and-units-from-different-gradients",
+            ),
+            # a value that the gradient sets replaces the percentage it refers to
+            pytest.param(
+                '<linearGradient id="b" gradientUnits="userSpaceOnUse" x2="50%">{}'
+                '</linearGradient><linearGradient id="g" href="#b" x2="120"/>',
+                (0, 0, 120, 0),
+                id="number-replaces-percentage",
+            ),
+            # in the units of the bounding box it is a fraction of it
+            pytest.param(
+                '<linearGradient id="b" gradientUnits="userSpaceOnUse" x2="50%">{}'
+                '</linearGradient><linearGradient id="g" href="#b" '
+                'gradientUnits="objectBoundingBox"/>',
+                (0, 0, 50, 0),
+                id="bounding-box-from-the-gradient",
+            ),
+        ],
+    )
+    def test_gradient_percentages_with_href(self, gradients, geometry):
+        """A percentage of a gradient in user space units is of the viewport.
+
+        The units come from the gradient that the element refers to by href when
+        it does not set them, and so can the percentage, so it is read when the
+        units are known: x2="50%" was 0.5 user units, not half of the width.
+        """
+        stops = (
+            '<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>'
+        )
+        drawing = drawing_from_svg(
+            f"""<?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"
+                 viewBox="0 0 200 100">
+                <defs>{gradients.format(stops)}</defs>
+                <rect width="100" height="100" fill="url(#g)"/>
+            </svg>"""
+        )
+        shape = self._gradient_shape(drawing)
+        assert (shape._x0, shape._y0, shape._x1, shape._y1) == pytest.approx(geometry)
+
+    @pytest.mark.parametrize(
         "gradient, size, matrix, geometry",
         [
             # stretched with the bounding box: an ellipse, and a skewed linear one
@@ -1083,3 +1300,31 @@ class TestGradients:
             )
         else:
             assert (shape._cx, shape._cy, shape._r) == pytest.approx(geometry)
+
+    @pytest.mark.parametrize(
+        "attribute,expected",
+        [
+            pytest.param('stop-opacity="50%"', 0.5, id="percentage"),
+            pytest.param('style="stop-opacity: 25%"', 0.25, id="style-percentage"),
+            pytest.param('stop-opacity="0.5"', 0.5, id="number"),
+            pytest.param('style="stop-opacity: 0.5 !important"', 0.5, id="important"),
+            pytest.param('stop-opacity="2"', 1, id="above-1"),
+            pytest.param('stop-opacity="-50%"', 0, id="below-0"),
+            pytest.param('stop-opacity="abc"', 1, id="invalid"),
+        ],
+    )
+    def test_gradient_stop_opacity(self, attribute, expected):
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f'<linearGradient id="g1"><stop offset="0" {attribute}/></linearGradient>'
+            "</svg>"
+        )
+        from io import BytesIO
+
+        from svglib.svglib import SvgRenderer, load_svg_file
+
+        renderer = SvgRenderer("")
+        renderer.render(load_svg_file(BytesIO(svg.encode())))
+
+        [(_, color)] = renderer.gradient_defs["g1"]["stops"]
+        assert color.alpha == pytest.approx(expected)

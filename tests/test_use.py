@@ -3,8 +3,11 @@
 import logging
 from typing import Any
 
+import pytest
+from lxml import etree
 from reportlab.graphics.shapes import (
     Group,
+    Path,
     Rect,
 )
 from reportlab.lib import colors
@@ -214,6 +217,37 @@ class TestUseNode:
         hits = [r for r in caplog.records if "cloned elements" in r.message]
         assert len(hits) == 1
 
+    def test_use_cloned_budget_counts_the_size_of_attributes(self, caplog, monkeypatch):
+        """A long attribute costs 1 for every 100 characters, so big targets run out."""
+        monkeypatch.setattr(svglib, "MAX_USE_CLONED_ELEMENTS", 500)
+        # The path costs 1 + (10,000 + 12) // 100 = 101: four fit in 500.
+        d = "M0 0 " + "L1 1 " * 2000
+        with caplog.at_level(logging.ERROR, logger="svglib.svglib"):
+            drawing = drawing_from_svg(
+                '<svg xmlns="http://www.w3.org/2000/svg" '
+                'xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">'
+                f'<defs><path id="p" fill="none" d="{d}"/></defs>'
+                + '<use xlink:href="#p"/>' * 10
+                + "</svg>"
+            )
+        assert self._count_paths(drawing) == 4
+        hits = [r for r in caplog.records if "cloned elements" in r.message]
+        assert len(hits) == 1
+
+    def test_use_clone_cost_of_small_elements_is_one_each(self):
+        root = etree.fromstring(
+            '<g><rect width="1" height="1"/><text>' + "x" * 250 + "</text></g>"
+        )
+        # g, rect, and a text of 250 characters (1 + 2)
+        assert svglib._clone_cost(root) == 1 + 1 + 3
+
+    @staticmethod
+    def _count_paths(shape: Any) -> int:
+        return sum(
+            1 if isinstance(child, Path) else TestUseNode._count_paths(child)
+            for child in getattr(shape, "contents", [])
+        )
+
     def test_use_self_reference_is_skipped(self, caplog):
         """
         A <use> pointing at itself must be skipped, not recurse forever.
@@ -405,3 +439,67 @@ class TestImageReferences:
         assert drawing is not None
         assert not caplog.records
         assert TestUseNode._count_rects(drawing) == 4
+
+
+class TestUseOfSvg:
+    """A <use> that refers to an <svg>."""
+
+    def _bounds(self, svg_attrs, uses):
+        return drawing_from_svg(
+            f"""<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+            <defs><svg id="s" {svg_attrs}><rect width="100%" height="100%"/></svg>
+            </defs>{uses}</svg>"""
+        ).getBounds()
+
+    @pytest.mark.parametrize(
+        "svg_attrs, use, size",
+        [
+            ("", 'width="40" height="30"', (40, 30)),
+            ('width="20" height="20"', 'width="60" height="60"', (60, 60)),
+            ('width="20" height="20"', "", (20, 20)),
+            ('width="20" height="20"', 'width="auto" height="auto"', (20, 20)),
+            ("", 'width="50%" height="25%"', (50, 25)),
+            ("", 'style="width: 40px; height: 40px"', (40, 40)),
+        ],
+    )
+    def test_size_of_the_use_replaces_the_size_of_the_svg(self, svg_attrs, use, size):
+        x0, y0, x1, y1 = self._bounds(
+            f'viewBox="0 0 10 10" preserveAspectRatio="none" {svg_attrs}',
+            f'<use href="#s" {use}/>',
+        )
+
+        # The drawing is in points, 0.75 of a user unit
+        assert (x1 - x0, y1 - y0) == pytest.approx((size[0] * 0.75, size[1] * 0.75))
+
+    def test_size_of_one_use_is_not_kept_for_the_next(self):
+        x0, y0, x1, y1 = self._bounds(
+            'viewBox="0 0 10 10" width="20" height="20"',
+            '<use href="#s" width="50" height="50"/><use href="#s" x="60" y="60"/>',
+        )
+
+        assert (x1, y1 - y0) == pytest.approx((80 * 0.75, 80 * 0.75))
+
+
+@pytest.mark.parametrize(
+    "link, width",
+    [
+        ('href="#small" xlink:href="#big"', 20),
+        ('xlink:href="#big" href="#small"', 20),
+        ('xlink:href="#big"', 60),
+        ('href="#small" xlink:href="#missing"', 20),
+    ],
+)
+def test_href_wins_over_xlink_href(link, width):
+    drawing = drawing_from_svg(
+        f"""<svg xmlns="http://www.w3.org/2000/svg"
+                 xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">
+          <defs>
+            <rect id="small" width="20" height="20"/>
+            <rect id="big" width="60" height="60"/>
+          </defs>
+          <use {link}/>
+        </svg>"""
+    )
+    # the size of the drawing is in points, 0.75 of the user units
+    left, _, right, _ = drawing.getBounds()
+    assert right - left == width * 0.75

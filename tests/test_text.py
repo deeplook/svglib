@@ -1,5 +1,6 @@
 """Text nodes: whitespace, fonts, baseline shifts and tspans."""
 
+import pytest
 from reportlab.lib import colors
 
 from tests.utils import (
@@ -145,6 +146,44 @@ class TestTextNode:
         assert abs(sizes["b"] - 24) < 1e-9
         assert abs(sizes["c"] - 20 / 1.2) < 1e-9
 
+    @pytest.mark.parametrize("value", ["abc", "12 px", "1.2.3", "x%"])
+    def test_invalid_font_size_is_inherited(self, value):
+        """An invalid font size is ignored and the size of the parent is used."""
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+              <g font-size="20">
+                <text x="10" y="50" font-size="{value}">a<tspan
+                      font-size="{value}">b</tspan></text>
+                <g font-size="{value}"><text x="10" y="80">c</text></g>
+              </g>
+            </svg>
+        """
+        )
+        sizes = {}
+
+        def collect(item):
+            if hasattr(item, "contents"):
+                for child in item.contents:
+                    collect(child)
+            else:
+                sizes[item.text] = item.fontSize
+
+        collect(drawing)
+        assert sizes == {"a": 20, "b": 20, "c": 20}
+
+    def test_invalid_font_size_of_the_root_svg(self):
+        drawing = drawing_from_svg(
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"
+                 font-size="abc">
+              <text x="10" y="50" font-size="2rem">a</text>
+            </svg>
+        """
+        )
+        string = drawing.contents[0].contents[0].contents[0]
+        assert string.fontSize == 32
+
     def test_baseline_shift_sources_and_units(self):
         drawing = drawing_from_svg(
             """
@@ -225,3 +264,52 @@ class TestTextNode:
         assert main_group.contents[0].contents[7].y == -20 - (1.5 * 28)
         assert main_group.contents[0].contents[7].text == "Complete"
         assert main_group.contents[0].contents[8].text == " The end"
+
+
+class TestHiddenText:
+    def strings(self, content):
+        drawing = drawing_from_svg(
+            f"""<svg width="100" height="100">
+              <style>.off {{ display: none; }}</style>
+              <text x="5" y="50" font-size="16">{content}</text>
+            </svg>"""
+        )
+        text_group = drawing.contents[0].contents[0]
+        return [(string.text, round(string.x, 2)) for string in text_group.contents]
+
+    @pytest.mark.parametrize(
+        "hide",
+        [
+            'display="none"',
+            'style="display: none"',
+            'class="off"',
+            'display="none" x="60" dx="3"',
+        ],
+    )
+    def test_tspan_not_displayed_takes_no_space(self, hide):
+        content = f"AA<tspan {hide}>M<tspan>MM</tspan>M</tspan>BB"
+        assert self.strings(content) == self.strings("AA<tspan></tspan>BB")
+
+    @pytest.mark.parametrize(
+        "hide",
+        [
+            'visibility="hidden"',
+            'visibility="collapse"',
+            'style="visibility: hidden"',
+        ],
+    )
+    def test_hidden_tspan_keeps_its_space(self, hide):
+        shown = self.strings("AA<tspan>MM<tspan>M</tspan></tspan>BB")
+        hidden = self.strings(f"AA<tspan {hide}>MM<tspan>M</tspan></tspan>BB")
+        assert hidden == [shown[0], shown[-1]]
+
+    def test_visible_tspan_in_a_hidden_one(self):
+        content = (
+            'AA<tspan visibility="hidden">MM'
+            '<tspan visibility="visible">CC</tspan></tspan>BB'
+        )
+        assert [text for text, _ in self.strings(content)] == ["AA", "CC", "BB"]
+
+    def test_hidden_tspan_with_a_list_of_positions(self):
+        content = 'AA<tspan visibility="hidden" dx="1 2 3">MMM</tspan>BB'
+        assert [text for text, _ in self.strings(content)] == ["AA", "BB"]
