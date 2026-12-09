@@ -3760,8 +3760,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             # of the path with all subpaths closed, but without stroke.
             # https://bitbucket.org/rptlab/reportlab/issues/99/
             closed_path = NoStrokePath(copy_from=path)
-            for pointer in reversed(unclosed_subpath_pointers):
-                closed_path.operators.insert(pointer, _CLOSEPATH)
+            # Build the new operators in one pass, as an insert per subpath is
+            # quadratic in the number of subpaths. The pointers are increasing.
+            operators = path.operators
+            closed_operators = []
+            start = 0
+            for pointer in unclosed_subpath_pointers:
+                closed_operators.extend(operators[start:pointer])
+                closed_operators.append(_CLOSEPATH)
+                start = pointer
+            closed_operators.extend(operators[start:])
+            closed_path.operators = closed_operators
             gr.add(closed_path)
             path.fillColor = None
 
