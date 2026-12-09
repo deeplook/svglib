@@ -163,6 +163,10 @@
   `<line>` has no area, so a `<clipPath>` with only lines clips everything away. They
   were ignored, so the element was not clipped at all. A `<text>` in a `<clipPath>` is
   still not supported (#579).
+- A CSS custom property that many elements reference with `var()` is now resolved once
+  per document, not at every reference, so a long value is no longer costly. A value
+  that is invalid because one element used up its replacements is not kept, so the
+  elements that come later still resolve it (#580).
 
 ## 2.5.0 (2026-11-27)
 

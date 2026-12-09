@@ -224,6 +224,71 @@ class TestColorAttrConverter:
         rect = drawing.contents[0].contents[0].contents[0]
         assert rect.fillColor == colors.blue
 
+    def test_var_function_custom_property_cached_across_elements(self, monkeypatch):
+        """A custom property is resolved once per document across all references."""
+        from io import BytesIO
+
+        from svglib.svglib import SvgRenderer, load_svg_file
+
+        padding = " " * 1000
+        rects = "".join(
+            '<rect width="10" height="10" fill="var(--p)"/>' for _ in range(50)
+        )
+        svg = f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+              <g style="--p: var(--zz,{padding}lime)">
+                {rects}
+              </g>
+            </svg>
+        """.encode()
+
+        renderer = SvgRenderer("")
+        orig_substitute = renderer.attrConverter._substitute_var
+        resolved_prop_calls = 0
+
+        def counting_substitute(svgNode, value, depth=0, expansion=None):
+            nonlocal resolved_prop_calls
+            if depth > 0 and value.startswith("var(--zz,"):
+                resolved_prop_calls += 1
+            return orig_substitute(svgNode, value, depth, expansion)
+
+        monkeypatch.setattr(
+            renderer.attrConverter, "_substitute_var", counting_substitute
+        )
+        drawing = renderer.render(load_svg_file(BytesIO(svg)))
+
+        assert resolved_prop_calls == 1
+        rendered_rects = drawing.contents[0].contents[0].contents
+        assert len(rendered_rects) == 50
+        assert all(r.fillColor == colors.lime for r in rendered_rects)
+        assert renderer.attrConverter._resolved_vars == {}
+
+    def test_var_function_budget_failure_is_not_kept_for_other_elements(
+        self, monkeypatch
+    ):
+        """An element that uses up its replacements does not make a property
+        invalid for the elements that come later."""
+        monkeypatch.setattr(svglib, "_MAX_VAR_REPLACEMENTS", 30)
+        filler = " ".join(f"var(--v{i})" for i in range(29))
+        fillers = "".join(f"--v{i}: 0;" for i in range(29))
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+              <g style="{fillers}--a: 1;--b: 2;--p: var(--a)var(--b)">
+                <rect width="5" height="5" stroke="red"
+                      stroke-width="{filler} var(--p)"/>
+                <rect width="5" height="5" stroke="red" stroke-width="var(--p)"/>
+              </g>
+            </svg>
+            """
+        )
+        group = drawing.contents[0].contents[0]
+        widths = [shape.strokeWidth for shape in group.contents]
+        # the first one needs 29 + 3 replacements, over the 30 allowed, so it is
+        # invalid; the second one needs 3, and --p is "12"
+        assert widths[1] == 12
+        assert widths[0] != 12
+
     def test_var_function_with_stylesheet_custom_properties(self):
         drawing = drawing_from_svg(
             """

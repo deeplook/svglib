@@ -411,7 +411,8 @@ class _VarExpansion:
 
     def __init__(self) -> None:
         self.replacements_left = _MAX_VAR_REPLACEMENTS
-        # (id of the node that declares it, name) -> its value, or None if invalid
+        # (id of the node that declares it, name) -> its value; an invalid one is
+        # not kept, as it can depend on the budget of the expansion that found it
         self.resolved: dict[tuple[int, str], Optional[str]] = {}
 
 
@@ -568,6 +569,8 @@ class AttributeConverter:
         self.main_box: Optional[Box] = None
         # Resolved once at render time from the root <svg> font-size; used by rem.
         self.root_font_size: float = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
+        # Per-rendering cache of resolved custom properties: (id(node), name) -> value.
+        self._resolved_vars: dict[tuple[int, str], Optional[str]] = {}
 
     def set_box(self, main_box: Optional[Box]) -> None:
         """Set the main viewbox for resolving percentage-based units.
@@ -651,12 +654,18 @@ class AttributeConverter:
             value = node.attrib.get(_CUSTOM_PROPERTY_PREFIX + name)
             if value is not None:
                 key = (id(node), name)
-                if key not in expansion.resolved:
-                    # Its own var() are those of the node that declares it
-                    expansion.resolved[key] = self._substitute_var(
-                        node, value.strip(), depth + 1, expansion
-                    )
-                return expansion.resolved[key]
+                if key in expansion.resolved:
+                    return expansion.resolved[key]
+                # Its own var() are those of the node that declares it
+                resolved = self._substitute_var(
+                    node, value.strip(), depth + 1, expansion
+                )
+                if resolved is not None:
+                    # Only a value is kept: None can also mean that this expansion
+                    # ran out of replacements or depth, which says nothing about
+                    # the other elements that reference the property.
+                    expansion.resolved[key] = resolved
+                return resolved
             node = node.parent
         return None
 
@@ -681,6 +690,7 @@ class AttributeConverter:
             return None
         if expansion is None:
             expansion = _VarExpansion()
+            expansion.resolved = self._resolved_vars
         lowered = value.lower()
         parts: list[str] = []
         position = length = 0
@@ -1726,6 +1736,7 @@ class SvgRenderer:
         Returns:
             A ReportLab Drawing object representing the SVG.
         """
+        self.attrConverter._resolved_vars.clear()
         node = NodeTracker.from_xml_root(svg_node)
         self._warn_old_inkscape(svg_node)
         self._set_root_font_size(node)
@@ -1734,6 +1745,7 @@ class SvgRenderer:
         self.attrConverter.set_box(view_box)
 
         main_group = self.renderSvg(node, outermost=True)
+        self.attrConverter._resolved_vars.clear()
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
@@ -2908,6 +2920,7 @@ class SvgRenderer:
         node.etree_element.set("__style_added", "1")
         if self.attrConverter.css_rules is not None:
             self.attrConverter.css_rules.add_styles(node.text or "")
+            self.attrConverter._resolved_vars.clear()
 
     def renderSymbol(self, node: NodeTracker) -> Any:
         """Render a <symbol> element as a ReportLab Group."""
