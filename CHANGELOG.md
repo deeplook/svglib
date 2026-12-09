@@ -144,6 +144,9 @@
 - A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
   is now drawn up to that character, as in browsers. The character was skipped and the
   rest of the path was drawn, so the path got a shape that no browser shows (#621).
+- A `fill` or `stroke` that is not a color, such as `fill="foo"`, is now ignored as in
+  browsers: the shape takes the value it would inherit, or the default. It was not
+  painted at all, so `fill="foo"` drew nothing instead of black (#620).
 
 ## 2.5.0 (2026-11-27)
 
