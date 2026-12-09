@@ -1,5 +1,7 @@
 """Attribute converters (colors, lengths, transforms), style sheets."""
 
+import io
+import math
 import time
 from typing import Any
 
@@ -12,7 +14,7 @@ from reportlab.graphics.shapes import (
 )
 from reportlab.lib import colors
 from reportlab.lib.units import cm, inch
-from reportlab.pdfgen.canvas import FILL_EVEN_ODD
+from reportlab.pdfgen.canvas import FILL_EVEN_ODD, FILL_NON_ZERO
 
 from svglib import svglib
 from tests.utils import (
@@ -261,6 +263,28 @@ class TestColorAttrConverter:
         assert rects[1].strokeColor == colors.red
         assert "Can't handle color" not in caplog.text
 
+    def test_current_color_without_color_property_is_black(self):
+        "Without a color property, currentColor is black, as in browsers."
+
+        drawing = drawing_from_svg(
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"
+                 fill="none" stroke="currentColor" stroke-width="2">
+              <rect width="10" height="10"/>
+              <rect width="10" height="10" fill="currentColor" stroke="none"/>
+              <g color="red">
+                <rect width="10" height="10"/>
+              </g>
+            </svg>
+        """
+        )
+        rects = drawing.contents[0].contents
+        assert rects[0].strokeColor == colors.black
+        assert rects[0].fillColor is None
+        assert rects[1].fillColor == colors.black
+        assert rects[1].strokeColor is None
+        assert rects[2].contents[0].strokeColor == colors.red
+
     def test_css_named_colors_missing_in_reportlab(self):
         "CSS named colors that ReportLab lacks or defines differently."
 
@@ -470,6 +494,80 @@ class TestLengthAttrConverter:
         assert length == 5
         length = ac.convertLength("1e1%", attr_name="height")
         assert length == 15
+        # A radius and a stroke-width are a part of the normalized diagonal
+        diagonal = math.sqrt((50**2 + 150**2) / 2)
+        for name in ("r", "stroke-width"):
+            assert ac.convertLength("10%", attr_name=name) == pytest.approx(
+                diagonal / 10
+            )
+        assert ac.convertLength("10%", attr_name="rx") == 5
+        assert ac.convertLength("10%", attr_name="ry") == 15
+
+    def test_percentage_of_radius_and_stroke_width_in_a_drawing(self):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50">'
+                b'<circle cx="50" cy="25" r="10%" stroke="red" stroke-width="5%"/>'
+                b'<rect width="100" height="40" rx="10%" ry="20%"/></svg>'
+            )
+        )
+        circle, rect = drawing.contents[0].contents
+        diagonal = math.sqrt((200**2 + 50**2) / 2)
+        assert circle.r == pytest.approx(diagonal / 10)
+        assert circle.strokeWidth == pytest.approx(diagonal / 20)
+        assert (rect.rx, rect.ry) == pytest.approx((20, 10))
+
+    @pytest.mark.parametrize(
+        "svg, expected",
+        [
+            ('<rect width="5" height="5" stroke="red" stroke-width="-2"/>', 1),
+            (
+                '<g stroke-width="3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                3,
+            ),
+            (
+                '<rect width="5" height="5" stroke="red" style="stroke-width: -2"/>',
+                1,
+            ),
+            ('<rect width="5" height="5" stroke="red" stroke-width="2"/>', 2),
+            (
+                '<g stroke-width="3"><g stroke-width="-2"><rect width="5" '
+                'height="5" stroke="red" stroke-width="-1"/></g></g>',
+                3,
+            ),
+            (
+                '<g stroke-width="-3"><rect width="5" height="5" stroke="red" '
+                'stroke-width="-2"/></g>',
+                1,
+            ),
+        ],
+    )
+    def test_negative_stroke_width_is_ignored(self, svg, expected):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                (
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                    f"{svg}</svg>"
+                ).encode()
+            )
+        )
+        shape = drawing.contents[0].contents[0]
+        while hasattr(shape, "contents"):
+            shape = shape.contents[0]
+        assert shape.strokeWidth == expected
+
+    def test_negative_stroke_width_inherits_a_percentage(self):
+        drawing = svglib.svg2rlg(
+            io.BytesIO(
+                b'<svg xmlns="http://www.w3.org/2000/svg" width="200" height="50">'
+                b'<g stroke-width="5%"><line x2="10" y2="10" stroke="red" '
+                b'stroke-width="-2"/></g></svg>'
+            )
+        )
+        line = drawing.contents[0].contents[0].contents[0]
+        diagonal = math.sqrt((200**2 + 50**2) / 2)
+        assert line.strokeWidth == pytest.approx(diagonal / 20)
 
     def test_length_list_conversion(self):
         "Test length list attribute conversion."
@@ -754,6 +852,55 @@ class TestAttrConverter:
         converter.applyStyleOnShape(path, node)
         assert path.strokeDashArray == []
 
+    @pytest.mark.parametrize(
+        "attrs, expected",
+        [
+            ('stroke-dasharray="10 5" stroke-dashoffset="3"', [3, [10, 5]]),
+            ('stroke-dasharray="10 5" stroke-dashoffset="3px"', [3, [10, 5]]),
+            ('stroke-dasharray="10 5" style="stroke-dashoffset: 3"', [3, [10, 5]]),
+            # the pattern repeats, and a negative offset moves it backwards
+            ('stroke-dasharray="10 5" stroke-dashoffset="18"', [3, [10, 5]]),
+            ('stroke-dasharray="10 5" stroke-dashoffset="-4"', [11, [10, 5]]),
+            ('stroke-dasharray="80" stroke-dashoffset="80"', [80, [80, 80]]),
+            # no offset, a whole number of patterns, an invalid one
+            ('stroke-dasharray="10 5" stroke-dashoffset="0"', [10, 5]),
+            ('stroke-dasharray="10 5" stroke-dashoffset="15"', [10, 5]),
+            ('stroke-dasharray="10 5" stroke-dashoffset="abc"', [10, 5]),
+            ('stroke-dasharray="10 5"', [10, 5]),
+            # a solid line has nothing to offset
+            ('stroke-dashoffset="3"', []),
+            ('stroke-dasharray="none" stroke-dashoffset="3"', []),
+        ],
+    )
+    def test_dashoffset(self, attrs, expected):
+        converter = svglib.Svg2RlgShapeConverter(None)
+        node = minimal_svg_node(f'<path d="M0,0 L9,0" stroke="black" {attrs}/>')
+        path = Path()
+        converter.applyStyleOnShape(path, node)
+        assert path.strokeDashArray == expected
+
+    def test_dashoffset_inherited(self):
+        drawing = drawing_from_svg(
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                <g stroke="black" stroke-dasharray="10 5" stroke-dashoffset="3">
+                    <path d="M0,10 L90,10"/>
+                    <path d="M0,20 L90,20" stroke-dashoffset="4"/>
+                </g>
+            </svg>
+        """
+        )
+        paths = []
+
+        def collect(shape):
+            if type(shape) is Path:  # not the NoStrokePath of the fill
+                paths.append(shape)
+            for child in getattr(shape, "contents", []):
+                collect(child)
+
+        collect(drawing)
+        assert [p.strokeDashArray for p in paths] == [[3, [10, 5]], [4, [10, 5]]]
+
     def test_stroke(self):
         converter = svglib.Svg2RlgShapeConverter(None)
         node = minimal_svg_node(
@@ -888,3 +1035,261 @@ class TestStyleSheets:
         """
         )
         assert drawing is not None
+
+    @pytest.mark.parametrize(
+        "bad_rule",
+        [
+            "svg|rect { fill: blue }",
+            "rect:unknown(1) { fill: blue }",
+            "rect > { fill: blue }",
+            "{ fill: blue }",
+        ],
+    )
+    def test_invalid_css_rule_is_skipped(self, bad_rule):
+        """A rule that cannot be parsed is skipped, and the others still apply."""
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">
+              <style>
+                {bad_rule}
+                circle {{ fill: red }}
+              </style>
+              <circle cx="10" cy="10" r="5"/>
+            </svg>
+        """
+        )
+        circle = drawing.contents[0].contents[0]
+        assert circle.fillColor.hexval() == "0xff0000"
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("rgb(255 0 0)", (1, 0, 0, 1)),
+        ("rgb(100% 0% 0%)", (1, 0, 0, 1)),
+        ("rgb(255 0 0 / 50%)", (1, 0, 0, 0.5)),
+        ("rgba(255 0 0 / 0.25)", (1, 0, 0, 0.25)),
+        ("RGB( 255  0  0 / 2 )", (1, 0, 0, 1)),
+        ("rgb(255, 0, 0, 0.5)", (1, 0, 0, 0.5)),
+        ("rgba(255, 0, 0, 50%)", (1, 0, 0, 0.5)),
+        ("rgba(255, 0, 0)", (1, 0, 0, 1)),
+        ("hsl(120 100% 25%)", (0, 0.5, 0, 1)),
+        ("hsl(0.5turn 100% 50% / 50%)", (0, 1, 1, 0.5)),
+        ("hsla(120, 100%, 25%, 50%)", (0, 0.5, 0, 0.5)),
+    ],
+)
+def test_rgb_and_hsl_in_the_css_color_4_syntax(value, expected):
+    color = svglib.Svg2RlgAttributeConverter().convertColor(value)
+    assert (color.red, color.green, color.blue, color.alpha) == pytest.approx(
+        expected, abs=0.005
+    )
+
+
+def _drawing_of(svg):
+    return svglib.svg2rlg(
+        io.BytesIO(
+            (
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">{svg}'
+                "</svg>"
+            ).encode()
+        )
+    )
+
+
+def _leaf_shapes(node):
+    for item in node.contents:
+        if hasattr(item, "contents"):
+            yield from _leaf_shapes(item)
+        else:
+            yield item
+
+
+RECT = '<rect width="5" height="5"'
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        # inside a style attribute
+        f'{RECT} style="fill: red !important; fill: blue"/>',
+        f'{RECT} style="fill: blue; fill: red !important"/>',
+        f'{RECT} style="fill: red ! important; fill: blue"/>',
+        f'{RECT} style="fill: red !IMPORTANT; fill: blue"/>',
+        # inside a rule
+        f"<style>rect {{ fill: red !important; fill: blue }}</style>{RECT}/>",
+        # a style sheet wins over the style attribute, and over a later rule
+        (f'<style>rect {{ fill: red !important }}</style>{RECT} style="fill: blue"/>'),
+        f"<style>rect {{ fill: red !important }} rect {{ fill: blue }}</style>{RECT}/>",
+        (
+            "<style>#a { fill: blue } rect { fill: red !important }</style>"
+            f'{RECT} id="a"/>'
+        ),
+        # the style attribute wins over a style sheet if it is important
+        (f'<style>rect {{ fill: blue }}</style>{RECT} style="fill: red !important"/>'),
+        (
+            "<style>rect { fill: blue !important }</style>"
+            f'{RECT} style="fill: red !important"/>'
+        ),
+    ],
+)
+def test_important_declaration_wins(svg):
+    shape = next(_leaf_shapes(_drawing_of(svg)))
+    assert shape.fillColor.hexval() == "0xff0000"
+
+
+def test_important_display_of_a_style_sheet_wins_over_the_style_attribute():
+    svg = (
+        "<style>rect { display: none !important }</style>"
+        f'{RECT} style="display: inline"/><circle r="2" fill="lime"/>'
+    )
+    shapes = list(_leaf_shapes(_drawing_of(svg)))
+    assert [type(shape).__name__ for shape in shapes] == ["Circle"]
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect width="5" height="5" style="FILL: red"/>',
+        '<style>rect { Fill: red }</style><rect width="5" height="5"/>',
+        '<rect width="5" height="5" style="fill: blue; FILL: red"/>',
+        '<g style="--Main: red">'
+        + '<rect width="5" height="5" style="FILL: var(--Main)"/></g>',
+        f'{RECT} style="FILL: red !important; fill: blue"/>',
+        f'<style>rect {{ Fill: red !IMPORTANT }}</style>{RECT} style="fill: blue"/>',
+    ],
+)
+def test_css_property_names_in_any_case(svg):
+    shape = next(_leaf_shapes(_drawing_of(svg)))
+    assert shape.fillColor.hexval() == "0xff0000"
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect x="1 2" y="1,2,3" width="5" height="5"/>',
+        '<rect width="1 2" height="5"/>',
+        '<rect width="5" height="5" rx="1 2" ry="1,2"/>',
+        '<circle cx="1 2" cy="1 2" r="5"/>',
+        '<circle r="1 2"/>',
+        '<ellipse cx="1 2" cy="1 2" rx="1 2" ry="1 2"/>',
+        '<line x1="1 2" y1="1 2" x2="3 4" y2="3 4" stroke="red"/>',
+        '<svg x="1 2" y="1 2" width="1 2" height="1 2"><rect width="3" height="3"/>'
+        "</svg>",
+    ],
+)
+def test_list_in_an_attribute_of_one_length_is_ignored(svg):
+    # Several numbers in x, width, r and so on are invalid, so the value is ignored
+    # as in browsers, and the conversion does not fail
+    assert _drawing_of(svg) is not None
+
+
+def test_list_in_an_attribute_of_one_length_is_as_if_missing():
+    rect = next(_leaf_shapes(_drawing_of('<rect x="1 2" width="5" height="5"/>')))
+    assert (rect.x, rect.width, rect.height) == (0, 5, 5)
+    rect = next(_leaf_shapes(_drawing_of('<rect width="1 2" height="5"/>')))
+    assert rect.width == 0
+
+
+def test_list_in_the_position_of_a_text_is_kept():
+    text = next(_leaf_shapes(_drawing_of('<text x="1 2 3" y="5">abc</text>')))
+    assert text.x == 1
+
+
+@pytest.mark.parametrize(
+    "method, value, expected",
+    [
+        ("convertLineCap", "Round", 1),
+        ("convertLineCap", " SQUARE ", 2),
+        ("convertLineJoin", "ROUND", 1),
+        ("convertLineJoin", "Bevel", 2),
+        ("convertFillRule", "EVENODD", FILL_EVEN_ODD),
+        ("convertFillRule", "foo", FILL_NON_ZERO),
+    ],
+)
+def test_keywords_in_any_case(method, value, expected):
+    assert getattr(svglib.Svg2RlgAttributeConverter(), method)(value) == expected
+
+
+@pytest.mark.parametrize(
+    "radii, expected",
+    [
+        ('rx="2" ry="auto"', (2, 2)),
+        ('rx="AUTO" ry="3"', (3, 3)),
+        ('rx="auto" ry="auto"', (0, 0)),
+        ('rx="2" ry="3"', (2, 3)),
+    ],
+)
+def test_auto_radius_of_an_ellipse(radii, expected):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                f'<ellipse cx="4" cy="4" {radii}/></svg>'
+            ).encode()
+        )
+    )
+    ellipse = drawing.contents[0].contents[0]
+    assert (ellipse.rx, ellipse.ry) == expected
+
+
+@pytest.mark.parametrize(
+    "svg, fill, stroke",
+    [
+        ('<rect width="5" height="5" fill="foo"/>', (0, 0, 0), None),
+        ('<rect width="5" height="5" style="fill:foo"/>', (0, 0, 0), None),
+        ('<g fill="red"><rect width="5" height="5" fill="foo"/></g>', (1, 0, 0), None),
+        (
+            '<g fill="red"><g fill="bar"><rect width="5" height="5" fill="x"/></g></g>',
+            (1, 0, 0),
+            None,
+        ),
+        (
+            '<g stroke="blue"><rect width="5" height="5" stroke="foo"/></g>',
+            (0, 0, 0),
+            (0, 0, 1),
+        ),
+        ('<rect width="5" height="5" fill="none"/>', None, None),
+    ],
+)
+def test_invalid_paint_is_ignored_like_a_missing_one(svg, fill, stroke):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">'
+                f"{svg}</svg>"
+            ).encode()
+        )
+    )
+    shape = drawing.contents[0]
+    while hasattr(shape, "contents"):
+        shape = shape.contents[-1]
+
+    def rgb(color):
+        return None if color is None else (color.red, color.green, color.blue)
+
+    assert rgb(shape.fillColor) == fill
+    assert rgb(shape.strokeColor) == stroke
+
+
+@pytest.mark.parametrize(
+    "radii, expected",
+    [
+        ('rx="100"', (40, 20)),
+        ('ry="100"', (40, 20)),
+        ('rx="100" ry="5"', (40, 5)),
+        ('rx="5" ry="100"', (5, 20)),
+        ('rx="10"', (10, 10)),
+        ('rx="30"', (30, 20)),
+    ],
+)
+def test_rect_radii_are_limited_after_the_missing_one_is_copied(radii, expected):
+    drawing = svglib.svg2rlg(
+        io.BytesIO(
+            (
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50">'
+                f'<rect width="80" height="40" {radii}/></svg>'
+            ).encode()
+        )
+    )
+    rect = drawing.contents[0].contents[0]
+    assert (rect.rx, rect.ry) == expected

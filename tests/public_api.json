@@ -146,6 +146,9 @@
    ],
    "what": "class()"
   },
+  "Callable": {
+   "what": "external"
+  },
   "Circle": {
    "what": "external"
   },
@@ -233,7 +236,7 @@
     "drawDirectly",
     "getBounds"
    ],
-   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform)"
+   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
   },
   "MAX_USE_CLONED_ELEMENTS": {
    "what": "constant 20000"
@@ -295,7 +298,7 @@
     "drawDirectly",
     "getBounds"
    ],
-   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:cx, POSITIONAL_OR_KEYWORD:cy, POSITIONAL_OR_KEYWORD:r, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform)"
+   "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:cx, POSITIONAL_OR_KEYWORD:cy, POSITIONAL_OR_KEYWORD:r, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
   },
   "Rect": {
    "what": "external"
@@ -335,6 +338,7 @@
     "convertLineCap",
     "convertLineJoin",
     "convertOpacity",
+    "convertStrokeWidth",
     "findFontSize",
     "findOpacity",
     "identity_color_converter",
@@ -348,6 +352,10 @@
     "SvgShapeConverter"
    ],
    "members": [
+    "_build_text_path_sampler",
+    "_is_text_not_displayed",
+    "_read_points",
+    "_text_path_sampler",
     "applyStyleOnShape",
     "applyTransformOnGroup",
     "convertCircle",
@@ -372,7 +380,15 @@
    ],
    "members": [
     "_apply_gradient_fill",
+    "_build_clippath",
+    "_clips_overflow",
+    "_empty_non_invertible_groups",
+    "_fit_symbol_to_viewport",
+    "_is_shape_in_error",
+    "_overflows",
+    "_percents_of_viewport",
     "_render_svg_in_image",
+    "_render_used_svg",
     "_resolve_gradient",
     "_set_root_font_size",
     "_use_origin",
@@ -413,6 +429,9 @@
   "TypedDict": {
    "what": "external"
   },
+  "USE_CHARS_PER_COST": {
+   "what": "constant 100"
+  },
   "Union": {
    "what": "external"
   },
@@ -421,6 +440,13 @@
   },
   "_BEZIER_KAPPA": {
    "what": "constant 0.5523"
+  },
+  "_BoundingBoxClippingPath": {
+   "bases": [
+    "ClippingPath"
+   ],
+   "members": [],
+   "what": "class(VAR_POSITIONAL:args, VAR_KEYWORD:kwargs)"
   },
   "_CLOSEPATH": {
    "what": "constant 3"
@@ -475,6 +501,12 @@
   "_MAX_VAR_REPLACEMENTS": {
    "what": "constant 1000"
   },
+  "_RGB_HSL_RE": {
+   "what": "external"
+  },
+  "_URL_FALLBACK_RE": {
+   "what": "external"
+  },
   "_UseExpansionCounter": {
    "bases": [
     "object"
@@ -495,11 +527,23 @@
    "members": [],
    "what": "class()"
   },
+  "_clear_fill": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:item)"
+  },
+  "_clip_to_bounds": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:clipping, POSITIONAL_OR_KEYWORD:bounds)"
+  },
+  "_clone_cost": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:element)"
+  },
   "_convert_palette_to_rgba": {
    "what": "callable(POSITIONAL_OR_KEYWORD:image)"
   },
   "_default_language": {
    "what": "callable()"
+  },
+  "_display_of": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:attr_converter)"
   },
   "_expand_font_shorthand": {
    "what": "callable(POSITIONAL_OR_KEYWORD:declarations)"
@@ -516,16 +560,25 @@
   "_fonts_register_font": {
    "what": "callable(POSITIONAL_OR_KEYWORD:font_name, POSITIONAL_OR_KEYWORD:font_path, POSITIONAL_OR_KEYWORD:weight, POSITIONAL_OR_KEYWORD:style, POSITIONAL_OR_KEYWORD:rlgFontName)"
   },
+  "_href_of": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:node)"
+  },
   "_hwb_color": {
    "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
   },
   "_is_inside_text_path": {
    "what": "callable(POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:text_node)"
   },
+  "_legacy_color_function": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
+  },
   "_oklab_color": {
    "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
   },
   "_parse_declarations": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:content)"
+  },
+  "_parse_declarations_with_importance": {
    "what": "callable(POSITIONAL_OR_KEYWORD:content)"
   },
   "_parse_font_shorthand": {
@@ -536,6 +589,12 @@
   },
   "_shape_to_pdf_path": {
    "what": "callable(POSITIONAL_OR_KEYWORD:canvas, POSITIONAL_OR_KEYWORD:shape)"
+  },
+  "_starts_with_moveto": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:path_data)"
+  },
+  "_valid_paint": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:name, POSITIONAL_OR_KEYWORD:value, POSITIONAL_OR_KEYWORD:default)"
   },
   "_without_important": {
    "what": "callable(POSITIONAL_OR_KEYWORD:value)"
@@ -597,6 +656,9 @@
   "register_font": {
    "what": "callable(POSITIONAL_OR_KEYWORD:font_name, POSITIONAL_OR_KEYWORD:font_path, POSITIONAL_OR_KEYWORD:weight, POSITIONAL_OR_KEYWORD:style, POSITIONAL_OR_KEYWORD:rlgFontName)"
   },
+  "separate_numbers": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
+  },
   "split_whitespace": {
    "what": "external"
   },
@@ -623,6 +685,9 @@
   "Union": {
    "what": "external"
   },
+  "_ADJACENT_NUMBER_RE": {
+   "what": "external"
+  },
   "_ARC_ARGUMENTS": {
    "what": "constant (re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([01])'), re.compile('[\\\\s,]*([01])'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'), re.compile('[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'))"
   },
@@ -631,6 +696,12 @@
   },
   "_ARC_NUMBER": {
    "what": "constant '[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'"
+  },
+  "_NOT_PATH_NUMBER_RE": {
+   "what": "external"
+  },
+  "_NUMBER_RE": {
+   "what": "external"
   },
   "_PathSegment": {
    "what": "external"
@@ -694,6 +765,9 @@
   },
   "rotate": {
    "what": "external"
+  },
+  "separate_numbers": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },
   "sin": {
    "what": "external"

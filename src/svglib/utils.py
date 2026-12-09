@@ -32,6 +32,27 @@ from typing import Union, cast
 
 from reportlab.graphics.shapes import mmult, rotate, transformPoint, translate
 
+_NUMBER_RE = re.compile(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?")
+_ADJACENT_NUMBER_RE = re.compile(r"[+-]?\.?\d|\.\d")
+
+
+def separate_numbers(value: str) -> str:
+    """Add a space between numbers that follow each other without a separator.
+
+    The grammar of SVG needs none where the sign or the decimal point of the
+    next number ends the previous one.
+
+    Examples:
+        >>> separate_numbers('10-10 1.5.5 1e-5')
+        '10 -10 1.5 .5 1e-5'
+    """
+
+    def add_space(match: re.Match[str]) -> str:
+        adjacent = _ADJACENT_NUMBER_RE.match(match.string, match.end())
+        return f"{match[0]} " if adjacent else match[0]
+
+    return _NUMBER_RE.sub(add_space, value)
+
 
 def split_floats(op: str, min_num: int, value: str) -> list[Union[str, list[float]]]:
     """Parse SVG coordinate string into alternating operators and coordinate lists.
@@ -128,6 +149,9 @@ def split_arc_values(op: str, value: str) -> list[Union[str, list[float]]]:
     return res
 
 
+_NOT_PATH_NUMBER_RE = re.compile(r"[^0-9eE+\-.,\s]")
+
+
 def normalise_svg_path(attr: str) -> list[Union[str, list[float]]]:
     """Normalize SVG path data into structured format.
 
@@ -186,18 +210,37 @@ def normalise_svg_path(attr: str) -> list[Union[str, list[float]]]:
     result: list[Union[str, list[float]]] = []
     groups = re.split("([achlmqstvz])", attr.strip(), flags=re.I)
     op = ""
+    expects_numbers = False
     for item in groups:
         if item.strip() == "":
             continue
         if item in op_keys:
+            if expects_numbers:  # the command before has none
+                break
             op = item
+            expects_numbers = ops[op] > 0
             if ops[op] == 0:  # Z, z
                 result.extend([op, []])
         else:
+            if op and ops[op] == 0:  # nothing can follow Z, z
+                break
+            # A character that is not part of a number is an error, and the path
+            # is drawn up to it, as in browsers
+            invalid = _NOT_PATH_NUMBER_RE.search(item)
+            if invalid:
+                item = item[: invalid.start()]
             if op.lower() == "a":
-                result.extend(split_arc_values(op, item))
+                parsed = split_arc_values(op, item)
             else:
-                result.extend(split_floats(op, ops[op], item))
+                parsed = split_floats(op, ops[op], item)
+            # A command that lacks numbers ends the path, as in browsers
+            incomplete = not parsed or len(cast(list, parsed[-1])) < ops[op]
+            if incomplete:
+                del parsed[-2:]
+            result.extend(parsed)
+            if incomplete or invalid:
+                break
+            expects_numbers = False
             op = cast(str, result[-2])  # Remember last op
 
     return result
