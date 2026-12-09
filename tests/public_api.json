@@ -349,8 +349,10 @@
     "SvgShapeConverter"
    ],
    "members": [
+    "_build_text_path_sampler",
     "_is_text_not_displayed",
     "_read_points",
+    "_text_path_sampler",
     "applyStyleOnShape",
     "applyTransformOnGroup",
     "convertCircle",
