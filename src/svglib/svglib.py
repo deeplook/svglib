@@ -227,10 +227,13 @@ DATA_URI_IMAGE_FORMATS = ("PNG", "JPEG")
 
 # Max number of <use> expansions per document, external SVGs included.
 MAX_USE_EXPANSIONS = 10_000
-# Max number of elements cloned by all <use> expansions of a document, external
+# Max cost of the elements cloned by all <use> expansions of a document, external
 # SVGs included. Every expansion copies and renders its whole target, so the
-# number of expansions alone doesn't bound the work.
+# number of expansions alone doesn't bound the work. An element costs 1, plus 1 for
+# each USE_CHARS_PER_COST characters of its attributes and text, as a long `d`
+# or `points` costs more to copy and to convert than a short one.
 MAX_USE_CLONED_ELEMENTS = 20_000
+USE_CHARS_PER_COST = 100
 
 logger = logging.getLogger(__name__)
 
@@ -1305,6 +1308,17 @@ class CircularRefError(Exception):
     pass
 
 
+def _clone_cost(element: Any) -> int:
+    """Return the cost of cloning an element and its descendants."""
+    cost = 0
+    for item in element.iter():
+        size = len(item.text or "")
+        for name, value in item.attrib.items():
+            size += len(name) + len(value)
+        cost += 1 + size // USE_CHARS_PER_COST
+    return cost
+
+
 class _UseExpansionCounter:
     """Counts <use> expansions of a document and of the external SVGs it pulls in."""
 
@@ -1323,12 +1337,12 @@ class _UseExpansionCounter:
         if self.exhausted:
             # Expansions already under way when the budget ran out.
             return False
-        self.cloned_elements += sum(1 for _ in element.iter())
+        self.cloned_elements += _clone_cost(element)
         if self.cloned_elements > MAX_USE_CLONED_ELEMENTS:
             self.exhausted = True
             logger.error(
                 "Too many <use> and <image> expansions (more than %d cloned "
-                "elements), skipping the rest",
+                "elements, counting their attribute sizes), skipping the rest",
                 MAX_USE_CLONED_ELEMENTS,
             )
             return False
@@ -3763,8 +3777,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             # of the path with all subpaths closed, but without stroke.
             # https://bitbucket.org/rptlab/reportlab/issues/99/
             closed_path = NoStrokePath(copy_from=path)
-            for pointer in reversed(unclosed_subpath_pointers):
-                closed_path.operators.insert(pointer, _CLOSEPATH)
+            # Build the new operators in one pass, as an insert per subpath is
+            # quadratic in the number of subpaths. The pointers are increasing.
+            operators = path.operators
+            closed_operators = []
+            start = 0
+            for pointer in unclosed_subpath_pointers:
+                closed_operators.extend(operators[start:pointer])
+                closed_operators.append(_CLOSEPATH)
+                start = pointer
+            closed_operators.extend(operators[start:])
+            closed_path.operators = closed_operators
             gr.add(closed_path)
             path.fillColor = None
 

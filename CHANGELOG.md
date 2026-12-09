@@ -147,6 +147,14 @@
 - A `fill` or `stroke` that is not a color, such as `fill="foo"`, is now ignored as in
   browsers: the shape takes the value it would inherit, or the default. It was not
   painted at all, so `fill="foo"` drew nothing instead of black (#620).
+- A path with very many subpaths is now converted in linear time. Closing the
+  subpaths for the fill took a list insert for each one, so a 1 MB file of 256,000
+  `m` commands took 18 s, and now it takes 1 s (#623).
+- The budget of `<use>` expansions now counts the size of the cloned elements as well
+  as their number: an element costs 1, plus 1 for every 100 characters of its
+  attributes and text. A few hundred uses of an element with a very long `d` or
+  `points` copied and converted gigabytes of data (2000 uses of a path of 20,000
+  points: 5 minutes and 4.4 GB), and now the expansion stops after about 1 s (#625).
 - Many `<textPath>` elements that follow the same `<path>` now convert and sample it
   once, not once for each reference. 200 references to a path of 2000 points took
   1.7 s, and now take 0.09 s (#624).

@@ -1,6 +1,7 @@
 """Paths, arcs and clipping paths."""
 
 import io
+import time
 
 import pytest
 from reportlab.graphics import renderPDF
@@ -806,3 +807,33 @@ def test_empty_clip_path_is_cached_and_still_clips_everything():
     clips = _clippings(drawing_from_svg(svg))
     assert len(clips) == 3
     assert all(len(c.points) == 2 for c in clips)
+
+
+def _path_operators(d):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f'<path d="{d}" fill="red"/></svg>'
+    )
+    drawing = drawing_from_svg(svg)
+    group = drawing.contents[0].contents[0]
+    return [shape.operators for shape in group.contents]
+
+
+def test_unclosed_subpaths_are_closed_for_the_fill_copy():
+    # moveTo = 0, lineTo = 1, closePath = 3; a path that is already closed is kept
+    closed, original = _path_operators("M0 0 L1 1 M2 2 L3 3 Z M4 4 L5 5")
+    assert closed == [0, 1, 3, 0, 1, 3, 0, 1, 3]
+    assert original == [0, 1, 0, 1, 3, 0, 1]
+
+
+def test_many_subpaths_are_closed_in_linear_time():
+    def convert(count):
+        start = time.process_time()
+        closed, _ = _path_operators("M0 0" + "m1 1" * count)
+        elapsed = time.process_time() - start
+        assert closed.count(3) == count + 1
+        return elapsed
+
+    small = min(convert(16000) for _ in range(2))
+    large = convert(64000)
+    assert large < 8 * small
