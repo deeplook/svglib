@@ -146,6 +146,9 @@
    ],
    "what": "class()"
   },
+  "Callable": {
+   "what": "external"
+  },
   "Circle": {
    "what": "external"
   },

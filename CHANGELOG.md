@@ -158,6 +158,11 @@
 - Many `<textPath>` elements that follow the same `<path>` now convert and sample it
   once, not once for each reference. 200 references to a path of 2000 points took
   1.7 s, and now take 0.09 s (#624).
+- A `<polyline>` and a `<line>` inside a `<clipPath>` are now handled, as in browsers.
+  A `<polyline>` clips to its area, closed implicitly, with or without a fill, and a
+  `<line>` has no area, so a `<clipPath>` with only lines clips everything away. They
+  were ignored, so the element was not clipped at all. A `<text>` in a `<clipPath>` is
+  still not supported (#579).
 - A CSS custom property that many elements reference with `var()` is now resolved once
   per document, not at every reference, so a long value is no longer costly. A value
   that is invalid because one element used up its replacements is not kept, so the
