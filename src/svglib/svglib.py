@@ -226,10 +226,37 @@ DELAYED = object()
 # opens an EPS file labeled image/png, and runs Ghostscript on it at rendering.
 DATA_URI_IMAGE_FORMATS = ("PNG", "JPEG")
 
-# The formats Pillow may decode for an image that an <image> refers to by its
-# path. Left to choose the decoder from the bytes, it opens an EPS file with any
-# name, such as an uploaded "avatar.png", and runs Ghostscript on it.
-FILE_IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "BMP", "TIFF", "WEBP")
+# The raster image formats Pillow may decode for an image that an <image> refers to
+# by its path. Left to choose the decoder from the bytes, it opens an EPS file with
+# any name, such as an uploaded "avatar.png", and runs Ghostscript on it. A format
+# of a Pillow plugin, such as HEIC with pillow-heif, can be added to this tuple.
+FILE_IMAGE_FORMATS = (
+    "PNG",
+    "JPEG",
+    "GIF",
+    "BMP",
+    "DIB",
+    "TIFF",
+    "WEBP",
+    "AVIF",
+    "ICO",
+    "CUR",
+    "PPM",
+    "TGA",
+    "PCX",
+    "JPEG2000",
+)
+
+
+def _file_image_formats() -> tuple[str, ...]:
+    """Return the formats of FILE_IMAGE_FORMATS that this Pillow knows.
+
+    Pillow raises KeyError for a format name it has no plugin for, such as AVIF in
+    versions before 11.3, so only the registered names are passed to it.
+    """
+    PILImage.init()
+    return tuple(name for name in FILE_IMAGE_FORMATS if name in PILImage.OPEN)
+
 
 # Max number of <use> expansions per document, external SVGs included.
 MAX_USE_EXPANSIONS = 10_000
@@ -2633,7 +2660,7 @@ class SvgRenderer:
                 try:
                     # Refuse the formats that are not raster images, such as EPS,
                     # before ReportLab opens the file with any decoder
-                    with PILImage.open(path, formats=FILE_IMAGE_FORMATS):
+                    with PILImage.open(path, formats=_file_image_formats()):
                         pass
                     # This will catch invalid images
                     PDFImage(path, 0, 0)

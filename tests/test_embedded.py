@@ -9,7 +9,8 @@ from PIL import Image as PILImage
 from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Group
 
-from svglib.svglib import ClippingPath, svg2rlg
+from svglib import svglib as svglib_module
+from svglib.svglib import FILE_IMAGE_FORMATS, ClippingPath, svg2rlg
 from tests.utils import (
     drawing_from_svg,
     find_image_in_drawing,
@@ -598,12 +599,43 @@ class TestFileImageFormats:
         drawing = self._convert(tmp_path, name, TestDataUriImageFormats.EPS)
         assert find_image_in_drawing(drawing) is None
 
-    @pytest.mark.parametrize("fmt", ["PNG", "JPEG", "GIF", "BMP", "TIFF", "WEBP"])
+    @pytest.mark.parametrize("fmt", FILE_IMAGE_FORMATS)
     def test_image_formats_are_decoded(self, tmp_path, fmt):
         buffer = BytesIO()
-        PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
-        drawing = self._convert(tmp_path, f"image.{fmt.lower()}", buffer.getvalue())
+        if fmt == "CUR":
+            # Pillow cannot save a cursor: it is an icon with bitmap frames and
+            # another type in the header
+            PILImage.new("RGBA", (4, 4), (255, 0, 0, 255)).save(
+                buffer, "ICO", bitmap_format="bmp"
+            )
+            data = buffer.getvalue()
+            data = data[:2] + b"\x02\x00" + data[4:]
+        else:
+            PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
+            data = buffer.getvalue()
+        drawing = self._convert(tmp_path, f"image.{fmt.lower()}", data)
         assert find_image_in_drawing(drawing) is not None
+
+    def test_format_unknown_to_pillow_is_ignored(self, tmp_path, monkeypatch):
+        """AVIF is not known to Pillow before 11.3: that must not break images."""
+        monkeypatch.setattr(
+            svglib_module, "FILE_IMAGE_FORMATS", ("NOSUCHFORMAT", "PNG")
+        )
+        buffer = BytesIO()
+        PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, "PNG")
+        drawing = self._convert(tmp_path, "image.png", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is not None
+
+    @pytest.mark.parametrize("fmt", ["ICNS", "QOI", "SGI"])
+    def test_other_image_formats_are_skipped(self, tmp_path, fmt):
+        """Only the listed formats are decoded, however harmless the others are."""
+        buffer = BytesIO()
+        try:
+            PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
+        except (OSError, KeyError, ValueError):
+            pytest.skip(f"Pillow cannot save {fmt} here")
+        drawing = self._convert(tmp_path, f"image.{fmt.lower()}", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is None
 
     def test_image_over_the_pixel_limit_is_skipped(self, tmp_path, monkeypatch):
         """Pillow refuses a huge image; the image is skipped, not the document."""

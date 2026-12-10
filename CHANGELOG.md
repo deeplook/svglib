@@ -8,11 +8,13 @@
   opened by Pillow with the decoder chosen from the bytes of the file, as a `data:`
   URI was before 2.5.0, so an EPS file with any name, such as an uploaded picture next
   to the SVG, made it run Ghostscript, where that is installed, already in `svg2rlg()`
-  (CWE-20, CWE-94). Such an image is now decoded as a PNG, JPEG, GIF, BMP, TIFF or
-  WebP file only (`FILE_IMAGE_FORMATS`). Anything else is skipped with the error that
-  a file that is not an image already got, which includes ICO, PPM, TGA, PCX and
-  JPEG 2000 files that were drawn before. A file whose size exceeds the limit of
-  Pillow is skipped as well, instead of making `svg2rlg()` raise (#630).
+  (CWE-20, CWE-94). Such an image is now decoded only if it is a raster image of one
+  of the formats in `FILE_IMAGE_FORMATS`: PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF,
+  ICO, CUR, PPM, TGA, PCX and JPEG 2000. Any other file is skipped with the error
+  that a file that is not an image already got. A format that a Pillow plugin adds,
+  such as HEIC with `pillow-heif`, can be added to that tuple. A file whose size
+  exceeds the limit of Pillow is skipped as well, instead of making `svg2rlg()`
+  raise (#630).
 
 ### Fixed
 
