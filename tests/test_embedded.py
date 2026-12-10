@@ -9,7 +9,8 @@ from PIL import Image as PILImage
 from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Group
 
-from svglib.svglib import ClippingPath, svg2rlg
+from svglib import svglib as svglib_module
+from svglib.svglib import FILE_IMAGE_FORMATS, ClippingPath, svg2rlg
 from tests.utils import (
     drawing_from_svg,
     find_image_in_drawing,
@@ -570,3 +571,79 @@ class TestImagePreserveAspectRatio:
         assert (image.x, image.y, image.width, image.height) == pytest.approx(
             (10, 45 + 50, 100, 50)
         )
+
+
+class TestFileImageFormats:
+    """The decoder of an image referred to by its path is not chosen freely."""
+
+    @staticmethod
+    def _convert(tmp_path, name: str, data: bytes):
+        (tmp_path / name).write_bytes(data)
+        doc = tmp_path / "doc.svg"
+        doc.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f'<image href="{name}" width="10" height="10"/></svg>'
+        )
+        drawing = svg2rlg(str(doc))
+        renderPDF.drawToString(drawing)
+        return drawing
+
+    @pytest.mark.parametrize("name", ["avatar.png", "photo.jpg", "image.eps"])
+    def test_eps_is_not_decoded(self, tmp_path, name, monkeypatch):
+        """An EPS file, whatever its name, would run Ghostscript."""
+
+        def fail(*args, **kwargs):
+            raise AssertionError("Ghostscript must not be run")
+
+        monkeypatch.setattr(EpsImagePlugin, "Ghostscript", fail)
+        drawing = self._convert(tmp_path, name, TestDataUriImageFormats.EPS)
+        assert find_image_in_drawing(drawing) is None
+
+    @pytest.mark.parametrize("fmt", FILE_IMAGE_FORMATS)
+    def test_image_formats_are_decoded(self, tmp_path, fmt):
+        buffer = BytesIO()
+        if fmt == "CUR":
+            # Pillow cannot save a cursor: it is an icon with bitmap frames and
+            # another type in the header
+            PILImage.new("RGBA", (4, 4), (255, 0, 0, 255)).save(
+                buffer, "ICO", sizes=[(4, 4)], bitmap_format="bmp"
+            )
+            data = buffer.getvalue()
+            data = data[:2] + b"\x02\x00" + data[4:]
+        else:
+            # An icon needs its sizes: Pillow 12.3 writes none that are smaller
+            # than its default ones, and saves an icon that it cannot open
+            options = {"sizes": [(4, 4)]} if fmt == "ICO" else {}
+            PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt, **options)
+            data = buffer.getvalue()
+        drawing = self._convert(tmp_path, f"image.{fmt.lower()}", data)
+        assert find_image_in_drawing(drawing) is not None
+
+    def test_format_unknown_to_pillow_is_ignored(self, tmp_path, monkeypatch):
+        """AVIF is not known to Pillow before 11.3: that must not break images."""
+        monkeypatch.setattr(
+            svglib_module, "FILE_IMAGE_FORMATS", ("NOSUCHFORMAT", "PNG")
+        )
+        buffer = BytesIO()
+        PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, "PNG")
+        drawing = self._convert(tmp_path, "image.png", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is not None
+
+    @pytest.mark.parametrize("fmt", ["ICNS", "QOI", "SGI"])
+    def test_other_image_formats_are_skipped(self, tmp_path, fmt):
+        """Only the listed formats are decoded, however harmless the others are."""
+        buffer = BytesIO()
+        try:
+            PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
+        except (OSError, KeyError, ValueError):
+            pytest.skip(f"Pillow cannot save {fmt} here")
+        drawing = self._convert(tmp_path, f"image.{fmt.lower()}", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is None
+
+    def test_image_over_the_pixel_limit_is_skipped(self, tmp_path, monkeypatch):
+        """Pillow refuses a huge image; the image is skipped, not the document."""
+        monkeypatch.setattr(PILImage, "MAX_IMAGE_PIXELS", 10)
+        buffer = BytesIO()
+        PILImage.new("RGB", (20, 20), (255, 0, 0)).save(buffer, "PNG")
+        drawing = self._convert(tmp_path, "big.png", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is None

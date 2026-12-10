@@ -204,6 +204,9 @@
    ],
    "what": "class(POSITIONAL_OR_KEYWORD:path, POSITIONAL_OR_KEYWORD:renderer)"
   },
+  "FILE_IMAGE_FORMATS": {
+   "what": "constant ('PNG', 'JPEG', 'GIF', 'BMP', 'DIB', 'TIFF', 'WEBP', 'AVIF', 'ICO', 'CUR', 'PPM', 'TGA', 'PCX', 'JPEG2000')"
+  },
   "FILL_EVEN_ODD": {
    "what": "constant 0"
   },
@@ -547,6 +550,9 @@
   },
   "_expand_font_shorthand": {
    "what": "callable(POSITIONAL_OR_KEYWORD:declarations)"
+  },
+  "_file_image_formats": {
+   "what": "callable()"
   },
   "_find_clip_shape": {
    "what": "callable(POSITIONAL_OR_KEYWORD:item)"
