@@ -260,8 +260,11 @@ def _file_image_formats() -> tuple[str, ...]:
 
 # Max size of a gzip-compressed SVG (.svgz) after it is unpacked. A gzip file can
 # hold about 1000 times its size, so a limit on the size of the file does not bound
-# the document that is read from it.
-MAX_SVGZ_BYTES = 32 * 1024 * 1024
+# the document that is read from it. Parsing takes about 22 bytes of memory per byte
+# of XML, and converting about 100, so this is about 0.4 and 1.5 GB. A hand-drawn
+# SVG is well under 5 MB, and one with large embedded images, which gzip does not
+# shrink, is the kind that can go over; raise the limit for such files.
+MAX_SVGZ_BYTES = 16 * 1024 * 1024
 
 
 class _UnpackLimit:
