@@ -171,7 +171,7 @@
   corners with both radii in a PDF, as in browsers. The PDF renderer of ReportLab
   draws a rounded `Rect` with `rx` for both radii, so the corners were circles of
   radius `rx`. Such a rect is now converted to a path; a rect with equal radii is
-  still a `Rect`.
+  still a `Rect` (#627).
 
 ## 2.5.0 (2026-11-27)
 
