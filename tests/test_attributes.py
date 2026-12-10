@@ -21,6 +21,7 @@ from tests.utils import (
     check_mapping,
     drawing_from_svg,
     minimal_svg_node,
+    rect_radii,
 )
 
 
@@ -580,7 +581,7 @@ class TestLengthAttrConverter:
         diagonal = math.sqrt((200**2 + 50**2) / 2)
         assert circle.r == pytest.approx(diagonal / 10)
         assert circle.strokeWidth == pytest.approx(diagonal / 20)
-        assert (rect.rx, rect.ry) == pytest.approx((20, 10))
+        assert rect_radii(rect) == pytest.approx((20, 10))
 
     @pytest.mark.parametrize(
         "svg, expected",
@@ -1357,4 +1358,4 @@ def test_rect_radii_are_limited_after_the_missing_one_is_copied(radii, expected)
         )
     )
     rect = drawing.contents[0].contents[0]
-    assert (rect.rx, rect.ry) == expected
+    assert rect_radii(rect) == expected

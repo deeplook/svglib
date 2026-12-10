@@ -3275,7 +3275,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         nudge_points(points)
         return Line(*points)
 
-    def convertRect(self, node: Any) -> Optional[Rect]:
+    def convertRect(self, node: Any) -> Optional[Union[Rect, Path]]:
         """Convert an SVG <rect> element to a ReportLab Rect."""
         x, y, width, height, rx, ry = self.convert_length_attrs(
             node, "x", "y", "width", "height", "rx", "ry"
@@ -3294,7 +3294,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         rx = min(rx, width / 2)
         ry = min(ry, height / 2)
 
-        return Rect(x, y, width, height, rx=rx, ry=ry)
+        rect = Rect(x, y, width, height, rx=rx, ry=ry)
+        if rx and ry and rx != ry:
+            # The PDF renderer of ReportLab draws a rounded Rect with rx for both
+            # radii, so corners with two different radii are drawn as a path
+            return self.shapeToPath(rect)
+        return rect
 
     def convertCircle(self, node: Any) -> Optional[Circle]:
         """Convert an SVG <circle> element to a ReportLab Circle."""
