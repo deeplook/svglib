@@ -21,7 +21,7 @@
   the unpacked document and not by the file (CWE-400). It is now read up to
   `MAX_SVGZ_BYTES` (32 MiB) and refused beyond that, like a file that cannot be
   parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
-  not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#PR).
+  not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
 
 ### Fixed
 
