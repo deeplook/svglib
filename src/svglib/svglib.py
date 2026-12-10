@@ -3853,8 +3853,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
         # If the width and/or height were not set then the image size
         # needs to be used as a fallback
-        if (not width or not height) and image and image.size:
-            image_width, image_height = image.size
+        if (not width or not height) and image:
+            image_width = image_height = 0
+            if isinstance(image, str):
+                # An image file is kept as its path; its header has the size
+                try:
+                    with PILImage.open(image) as opened:
+                        image_width, image_height = opened.size
+                except (OSError, PILImage.DecompressionBombError):
+                    logger.warning("Unable to read the size of the image %s", image)
+            else:
+                image_width, image_height = image.size
 
             if image_width and image_height:
                 if width and not height:

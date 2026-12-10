@@ -172,6 +172,10 @@
   draws a rounded `Rect` with `rx` for both radii, so the corners were circles of
   radius `rx`. Such a rect is now converted to a path; a rect with equal radii is
   still a `Rect` (#627).
+- An `<image>` that refers to an image file and has no `width` or no `height` now
+  takes the missing size from the file, as one with a `data:` URI does since #483 and
+  as in browsers. The conversion failed with `AttributeError`, because the size was
+  read from the path of the file (#628).
 
 ## 2.5.0 (2026-11-27)
 
