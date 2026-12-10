@@ -570,3 +570,45 @@ class TestImagePreserveAspectRatio:
         assert (image.x, image.y, image.width, image.height) == pytest.approx(
             (10, 45 + 50, 100, 50)
         )
+
+
+class TestFileImageFormats:
+    """The decoder of an image referred to by its path is not chosen freely."""
+
+    @staticmethod
+    def _convert(tmp_path, name: str, data: bytes):
+        (tmp_path / name).write_bytes(data)
+        doc = tmp_path / "doc.svg"
+        doc.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f'<image href="{name}" width="10" height="10"/></svg>'
+        )
+        drawing = svg2rlg(str(doc))
+        renderPDF.drawToString(drawing)
+        return drawing
+
+    @pytest.mark.parametrize("name", ["avatar.png", "photo.jpg", "image.eps"])
+    def test_eps_is_not_decoded(self, tmp_path, name, monkeypatch):
+        """An EPS file, whatever its name, would run Ghostscript."""
+
+        def fail(*args, **kwargs):
+            raise AssertionError("Ghostscript must not be run")
+
+        monkeypatch.setattr(EpsImagePlugin, "Ghostscript", fail)
+        drawing = self._convert(tmp_path, name, TestDataUriImageFormats.EPS)
+        assert find_image_in_drawing(drawing) is None
+
+    @pytest.mark.parametrize("fmt", ["PNG", "JPEG", "GIF", "BMP", "TIFF", "WEBP"])
+    def test_image_formats_are_decoded(self, tmp_path, fmt):
+        buffer = BytesIO()
+        PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
+        drawing = self._convert(tmp_path, f"image.{fmt.lower()}", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is not None
+
+    def test_image_over_the_pixel_limit_is_skipped(self, tmp_path, monkeypatch):
+        """Pillow refuses a huge image; the image is skipped, not the document."""
+        monkeypatch.setattr(PILImage, "MAX_IMAGE_PIXELS", 10)
+        buffer = BytesIO()
+        PILImage.new("RGB", (20, 20), (255, 0, 0)).save(buffer, "PNG")
+        drawing = self._convert(tmp_path, "big.png", buffer.getvalue())
+        assert find_image_in_drawing(drawing) is None

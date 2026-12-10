@@ -204,6 +204,9 @@
    ],
    "what": "class(POSITIONAL_OR_KEYWORD:path, POSITIONAL_OR_KEYWORD:renderer)"
   },
+  "FILE_IMAGE_FORMATS": {
+   "what": "constant ('PNG', 'JPEG', 'GIF', 'BMP', 'TIFF', 'WEBP')"
+  },
   "FILL_EVEN_ODD": {
    "what": "constant 0"
   },

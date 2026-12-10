@@ -226,6 +226,11 @@ DELAYED = object()
 # opens an EPS file labeled image/png, and runs Ghostscript on it at rendering.
 DATA_URI_IMAGE_FORMATS = ("PNG", "JPEG")
 
+# The formats Pillow may decode for an image that an <image> refers to by its
+# path. Left to choose the decoder from the bytes, it opens an EPS file with any
+# name, such as an uploaded "avatar.png", and runs Ghostscript on it.
+FILE_IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "BMP", "TIFF", "WEBP")
+
 # Max number of <use> expansions per document, external SVGs included.
 MAX_USE_EXPANSIONS = 10_000
 # Max cost of the elements cloned by all <use> expansions of a document, external
@@ -2626,9 +2631,13 @@ class SvgRenderer:
             else:
                 # A raster image path
                 try:
+                    # Refuse the formats that are not raster images, such as EPS,
+                    # before ReportLab opens the file with any decoder
+                    with PILImage.open(path, formats=FILE_IMAGE_FORMATS):
+                        pass
                     # This will catch invalid images
                     PDFImage(path, 0, 0)
-                except OSError:
+                except (OSError, PILImage.DecompressionBombError):
                     logger.error("Unable to read the image %s. Skipping...", path)
                     return None
                 return path

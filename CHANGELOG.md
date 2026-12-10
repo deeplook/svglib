@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Security
+
+- An `<image>` that refers to a file by its path, such as `href="avatar.png"`, was
+  opened by Pillow with the decoder chosen from the bytes of the file, as a `data:`
+  URI was before 2.5.0, so an EPS file with any name, such as an uploaded picture next
+  to the SVG, made it run Ghostscript, where that is installed, already in `svg2rlg()`
+  (CWE-20, CWE-94). Such an image is now decoded as a PNG, JPEG, GIF, BMP, TIFF or
+  WebP file only (`FILE_IMAGE_FORMATS`). Anything else is skipped with the error that
+  a file that is not an image already got, which includes ICO, PPM, TGA, PCX and
+  JPEG 2000 files that were drawn before. A file whose size exceeds the limit of
+  Pillow is skipped as well, instead of making `svg2rlg()` raise (#PR).
+
 ### Fixed
 
 - A gradient that refers with `href` to one that refers to another now takes the
