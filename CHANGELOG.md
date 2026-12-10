@@ -12,7 +12,7 @@
   WebP file only (`FILE_IMAGE_FORMATS`). Anything else is skipped with the error that
   a file that is not an image already got, which includes ICO, PPM, TGA, PCX and
   JPEG 2000 files that were drawn before. A file whose size exceeds the limit of
-  Pillow is skipped as well, instead of making `svg2rlg()` raise (#PR).
+  Pillow is skipped as well, instead of making `svg2rlg()` raise (#630).
 
 ### Fixed
 
