@@ -9,7 +9,7 @@ from PIL import Image as PILImage
 from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Group
 
-from svglib.svglib import svg2rlg
+from svglib.svglib import ClippingPath, svg2rlg
 from tests.utils import (
     drawing_from_svg,
     find_image_in_drawing,
@@ -475,9 +475,98 @@ class TestImageFileSizeFallback:
             ("", (40, 20)),
             ('width="100"', (100, 50)),
             ('height="10"', (20, 10)),
-            ('width="30" height="30"', (30, 30)),
+            ('width="30" height="30" preserveAspectRatio="none"', (30, 30)),
         ],
     )
     def test_size_of_the_file_is_used(self, tmp_path, attributes, size):
         image = self._image(tmp_path, attributes)
         assert (image.width, image.height) == size
+
+
+class TestImagePreserveAspectRatio:
+    """A raster image is fitted into its viewport as preserveAspectRatio says."""
+
+    # A 2 x 1 PNG
+    PNG = (
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAEElE"
+        "QVR4nGP4z8DAwMDAAAAKAgH/1yQs+QAAAABJRU5ErkJggg=="
+    )
+
+    def _drawing(self, par: str):
+        attribute = f' preserveAspectRatio="{par}"' if par is not None else ""
+        return drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">'
+            f'<image href="{self.PNG}" x="10" y="20" width="100" height="100"'
+            f"{attribute}/></svg>"
+        )
+
+    @pytest.mark.parametrize(
+        "par, box",
+        [
+            # x, top, width, height of the image in the viewport (10, 20, 100, 100)
+            (None, (10, 45, 100, 50)),
+            ("xMidYMid", (10, 45, 100, 50)),
+            ("xMinYMin meet", (10, 20, 100, 50)),
+            ("xMaxYMax", (10, 70, 100, 50)),
+            ("none", (10, 20, 100, 100)),
+            ("xMidYMid slice", (-40, 20, 200, 100)),
+            ("xMinYMin slice", (10, 20, 200, 100)),
+            ("xMaxYMax slice", (-90, 20, 200, 100)),
+        ],
+    )
+    def test_image_is_fitted(self, par, box):
+        image = find_image_in_drawing(self._drawing(par))
+        x, top, width, height = box
+        # y is stored flipped as y + height; the enclosing group re-flips it.
+        assert (image.x, image.y, image.width, image.height) == pytest.approx(
+            (x, top + height, width, height)
+        )
+
+    def test_slice_is_clipped_to_the_viewport(self):
+        drawing = self._drawing("xMidYMid slice")
+        clipped = drawing.contents[0].contents[0]
+        clip = clipped.contents[0]
+        assert isinstance(clip, ClippingPath)
+        assert clip.getBounds() == (10, 20, 110, 120)
+
+    def test_meet_is_not_clipped(self):
+        drawing = self._drawing("xMidYMid meet")
+        assert not any(
+            isinstance(item, ClippingPath)
+            for item in drawing.contents[0].contents[0].contents
+        )
+
+    @pytest.mark.parametrize(
+        "par", ["foo", "xMinYMin  bogus", "foo slice", "xMinYMin slice x", "xminymin"]
+    )
+    def test_invalid_value_is_the_default(self, par):
+        """An invalid preserveAspectRatio is ignored, as in browsers."""
+        image = find_image_in_drawing(self._drawing(par))
+        assert (image.x, image.y, image.width, image.height) == pytest.approx(
+            (10, 45 + 50, 100, 50)
+        )
+
+    @pytest.mark.parametrize("par", ["xMidYMid meet", "xMidYMid slice"])
+    def test_bounding_box_of_a_clip_path_is_the_viewport(self, par):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">'
+            '<clipPath id="c" clipPathUnits="objectBoundingBox">'
+            '<rect width="0.5" height="0.5"/></clipPath>'
+            f'<image href="{self.PNG}" x="10" y="20" width="100" height="100" '
+            f'preserveAspectRatio="{par}" clip-path="url(#c)"/></svg>'
+        )
+        clip = drawing.contents[0].contents[0].contents[0]
+        assert isinstance(clip, ClippingPath)
+        assert clip.getBounds() == pytest.approx((10, 20, 60, 70))
+
+    def test_image_file_is_fitted(self, tmp_path):
+        PILImage.new("RGB", (40, 20), (255, 0, 0)).save(tmp_path / "image.png")
+        doc = tmp_path / "doc.svg"
+        doc.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">'
+            '<image href="image.png" x="10" y="20" width="100" height="100"/></svg>'
+        )
+        image = find_image_in_drawing(svg2rlg(str(doc)))
+        assert (image.x, image.y, image.width, image.height) == pytest.approx(
+            (10, 45 + 50, 100, 50)
+        )

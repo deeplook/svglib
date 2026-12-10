@@ -176,6 +176,11 @@
   takes the missing size from the file, as one with a `data:` URI does since #483 and
   as in browsers. The conversion failed with `AttributeError`, because the size was
   read from the path of the file (#628).
+- A raster `<image>` is now fitted into its `width` and `height` as its
+  `preserveAspectRatio` says, by default centered and as large as it fits without
+  being distorted, as in browsers. It was stretched to fill them, so a photo in a
+  square `<image>` was squashed. With `slice` it fills them and what is outside is
+  cut off, and `none` stretches it as before (#629).
 
 ## 2.5.0 (2026-11-27)
 
