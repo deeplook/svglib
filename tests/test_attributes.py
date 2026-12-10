@@ -1297,7 +1297,9 @@ def test_non_finite_width_is_as_if_missing():
 
 def test_non_finite_stroke_width_is_as_if_missing():
     line = next(
-        _leaf_shapes(_drawing_of('<line x2="5" y2="5" stroke="red" stroke-width="nan"/>'))
+        _leaf_shapes(
+            _drawing_of('<line x2="5" y2="5" stroke="red" stroke-width="nan"/>')
+        )
     )
     assert line.strokeWidth == 1
 
