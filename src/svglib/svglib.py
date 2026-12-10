@@ -258,6 +258,41 @@ def _file_image_formats() -> tuple[str, ...]:
     return tuple(name for name in FILE_IMAGE_FORMATS if name in PILImage.OPEN)
 
 
+# Max size of a gzip-compressed SVG (.svgz) after it is unpacked. A gzip file can
+# hold about 1000 times its size, so a limit on the size of the file does not bound
+# the document that is read from it. Parsing takes about 22 bytes of memory per byte
+# of XML, and converting about 100, so this is about 0.4 and 1.5 GB. A hand-drawn
+# SVG is well under 5 MB, and one with large embedded images, which gzip does not
+# shrink, is the kind that can go over; raise the limit for such files.
+MAX_SVGZ_BYTES = 16 * 1024 * 1024
+
+
+class _UnpackLimit:
+    """A file-like object that reads from a source up to a number of bytes.
+
+    Reading past the limit raises an OSError, so that a document in a compressed
+    file is not unpacked to a size much larger than the file.
+    """
+
+    def __init__(self, source: Any, limit: int) -> None:
+        self._source = source
+        self._limit = limit
+        self._count = 0
+
+    def read(self, size: Optional[int] = -1) -> bytes:
+        # Never ask the source for more than one byte past the limit
+        remaining = self._limit - self._count
+        if size is None or size < 0 or size > remaining + 1:
+            size = remaining + 1
+        data: bytes = self._source.read(size)
+        self._count += len(data)
+        if self._count > self._limit:
+            raise OSError(
+                f"the unpacked file is larger than {self._limit} bytes (MAX_SVGZ_BYTES)"
+            )
+        return data
+
+
 # Max number of <use> expansions per document, external SVGs included.
 MAX_USE_EXPANSIONS = 10_000
 # Max cost of the elements cloned by all <use> expansions of a document, external
@@ -4339,7 +4374,15 @@ def svg2rlg(
 
     if isinstance(path, str) and os.path.splitext(path)[1].lower() == ".svgz":
         with gzip.open(path, "rb") as source:
-            svg_root = load_svg_file(source, resolve_entities=resolve_entities)
+            svg_root = load_svg_file(
+                cast(IO[bytes], _UnpackLimit(source, MAX_SVGZ_BYTES)),
+                resolve_entities=resolve_entities,
+            )
+    elif isinstance(path, gzip.GzipFile):
+        svg_root = load_svg_file(
+            cast(IO[bytes], _UnpackLimit(path, MAX_SVGZ_BYTES)),
+            resolve_entities=resolve_entities,
+        )
     else:
         svg_root = load_svg_file(path, resolve_entities=resolve_entities)
     if svg_root is None:

@@ -15,6 +15,13 @@
   such as HEIC with `pillow-heif`, can be added to that tuple. A file whose size
   exceeds the limit of Pillow is skipped as well, instead of making `svg2rlg()`
   raise (#630).
+- A `.svgz` file, or a `gzip.GzipFile`, that `svg2rlg()` reads was unpacked to any
+  size, so a file of a few kilobytes, which gzip can make a thousand times larger,
+  made it read and parse a document of many megabytes, in time and memory sized by
+  the unpacked document and not by the file (CWE-400). It is now read up to
+  `MAX_SVGZ_BYTES` (16 MiB) and refused beyond that, like a file that cannot be
+  parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
+  not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
 
 ### Fixed
 

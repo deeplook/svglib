@@ -241,6 +241,9 @@
    ],
    "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
   },
+  "MAX_SVGZ_BYTES": {
+   "what": "constant 16777216"
+  },
   "MAX_USE_CLONED_ELEMENTS": {
    "what": "constant 20000"
   },
@@ -509,6 +512,15 @@
   },
   "_URL_FALLBACK_RE": {
    "what": "external"
+  },
+  "_UnpackLimit": {
+   "bases": [
+    "object"
+   ],
+   "members": [
+    "read"
+   ],
+   "what": "class(POSITIONAL_OR_KEYWORD:source, POSITIONAL_OR_KEYWORD:limit)"
   },
   "_UseExpansionCounter": {
    "bases": [
