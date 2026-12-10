@@ -454,3 +454,30 @@ class TestDataUriImageFormats:
         PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
         drawing = drawing_from_svg(self._svg(mime, buffer.getvalue()))
         assert find_image_in_drawing(drawing) is not None, label
+
+
+class TestImageFileSizeFallback:
+    """An image file without a width or a height takes them from the file."""
+
+    @staticmethod
+    def _image(tmp_path, attributes: str):
+        PILImage.new("RGB", (40, 20), (255, 0, 0)).save(tmp_path / "image.png")
+        doc = tmp_path / "doc.svg"
+        doc.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">'
+            f'<image href="image.png" {attributes}/></svg>'
+        )
+        return find_image_in_drawing(svg2rlg(str(doc)))
+
+    @pytest.mark.parametrize(
+        "attributes, size",
+        [
+            ("", (40, 20)),
+            ('width="100"', (100, 50)),
+            ('height="10"', (20, 10)),
+            ('width="30" height="30"', (30, 30)),
+        ],
+    )
+    def test_size_of_the_file_is_used(self, tmp_path, attributes, size):
+        image = self._image(tmp_path, attributes)
+        assert (image.width, image.height) == size

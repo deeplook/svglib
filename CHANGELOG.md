@@ -167,6 +167,10 @@
   per document, not at every reference, so a long value is no longer costly. A value
   that is invalid because one element used up its replacements is not kept, so the
   elements that come later still resolve it (#580).
+- An `<image>` that refers to an image file and has no `width` or no `height` now
+  takes the missing size from the file, as one with a `data:` URI does since #483 and
+  as in browsers. The conversion failed with `AttributeError`, because the size was
+  read from the path of the file.
 
 ## 2.5.0 (2026-11-27)
 
