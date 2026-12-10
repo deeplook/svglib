@@ -1276,11 +1276,11 @@ def test_list_in_the_position_of_a_text_is_kept():
         '<text x="1" y="1" font-size="1e999">abc</text>',
         '<text x="1" y="1" font-size="12 14">abc</text>',
         '<path id="p" d="M0 0 L5 0"/>'
-        '<text><textPath href="#p" startOffset="nan">abc</textPath></text>',
+        + '<text><textPath href="#p" startOffset="nan">abc</textPath></text>',
         '<line x1="0" y1="0" x2="5" y2="5" stroke="red" stroke-dasharray="1 1"'
-        ' stroke-dashoffset="1 2"/>',
+        + ' stroke-dashoffset="1 2"/>',
         '<linearGradient id="g"><stop offset="nan" stop-color="red"/></linearGradient>'
-        '<rect width="5" height="5" fill="url(#g)"/>',
+        + '<rect width="5" height="5" fill="url(#g)"/>',
     ],
 )
 def test_non_finite_number_does_not_break_the_rendering(svg):
