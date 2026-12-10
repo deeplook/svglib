@@ -3195,7 +3195,16 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
         if clipping:
             group = Group()
-            group.add(_clip_to_bounds(clipping, shape.getBounds()))
+            bounds = shape.getBounds()
+            if name == "image":
+                # The bounding box of an image is its viewport, whatever the
+                # preserveAspectRatio does to the picture in it
+                x, y, width, height = self.convert_length_attrs(
+                    node, "x", "y", "width", "height"
+                )
+                if width and height:
+                    bounds = (x, y, x + width, y + height)
+            group.add(_clip_to_bounds(clipping, bounds))
             group.add(shape)
             shape = group
 
@@ -3845,11 +3854,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             node, "x", "y", "width", "height"
         )
         image = node._resolved_target
-
-        # If the width and/or height were not set then the image size
-        # needs to be used as a fallback
-        if (not width or not height) and image:
-            image_width = image_height = 0
+        image_width = image_height = 0
+        if image:
             if isinstance(image, str):
                 # An image file is kept as its path; its header has the size
                 try:
@@ -3860,6 +3866,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             else:
                 image_width, image_height = image.size
 
+        # If the width and/or height were not set then the image size
+        # needs to be used as a fallback
+        if (not width or not height) and image:
             if image_width and image_height:
                 if width and not height:
                     height = width * image_height / image_width
@@ -3869,11 +3878,44 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     width = image_width
                     height = image_height
 
+        # The image is fitted into its viewport as preserveAspectRatio says, by
+        # default centered and as large as it fits without being distorted
+        viewport = (x, y, width, height)
+        par = re.fullmatch(
+            r"(none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max))(?:\s+(meet|slice))?",
+            node.getAttribute("preserveAspectRatio").strip(),
+        )
+        # An invalid value is ignored: the default is xMidYMid meet
+        align = par.group(1) if par else "xMidYMid"
+        slice_ = par is not None and par.group(2) == "slice"
+        if align != "none" and image_width and image_height and width and height:
+            scale = (max if slice_ else min)(width / image_width, height / image_height)
+            free_x = width - image_width * scale
+            free_y = height - image_height * scale
+            if "xMin" not in align:
+                x += free_x if "xMax" in align else free_x / 2
+            if "YMin" not in align:
+                y += free_y if "YMax" in align else free_y / 2
+            width, height = image_width * scale, image_height * scale
+
         image = Image(x, y + height, width, height, image)
 
         group = Group(image)
         group.translate(0, (y + height) * 2)
         group.scale(1, -1)
+        if slice_ and (width > viewport[2] or height > viewport[3]):
+            # What is outside of the viewport is not drawn
+            vx, vy, vw, vh = viewport
+            clip = ClippingPath()
+            clip.moveTo(vx, vy)
+            clip.lineTo(vx + vw, vy)
+            clip.lineTo(vx + vw, vy + vh)
+            clip.lineTo(vx, vy + vh)
+            clip.closePath()
+            clipped = Group()
+            clipped.add(clip)
+            clipped.add(group)
+            return clipped
         return group
 
     def applyTransformOnGroup(self, transform: str, group: Any) -> None:
