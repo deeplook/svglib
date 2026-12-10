@@ -167,6 +167,11 @@
   per document, not at every reference, so a long value is no longer costly. A value
   that is invalid because one element used up its replacements is not kept, so the
   elements that come later still resolve it (#580).
+- A `<rect>` with two different corner radii, such as `rx="40" ry="10"`, now has
+  corners with both radii in a PDF, as in browsers. The PDF renderer of ReportLab
+  draws a rounded `Rect` with `rx` for both radii, so the corners were circles of
+  radius `rx`. Such a rect is now converted to a path; a rect with equal radii is
+  still a `Rect` (#627).
 
 ## 2.5.0 (2026-11-27)
 
