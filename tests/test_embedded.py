@@ -606,12 +606,15 @@ class TestFileImageFormats:
             # Pillow cannot save a cursor: it is an icon with bitmap frames and
             # another type in the header
             PILImage.new("RGBA", (4, 4), (255, 0, 0, 255)).save(
-                buffer, "ICO", bitmap_format="bmp"
+                buffer, "ICO", sizes=[(4, 4)], bitmap_format="bmp"
             )
             data = buffer.getvalue()
             data = data[:2] + b"\x02\x00" + data[4:]
         else:
-            PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt)
+            # An icon needs its sizes: Pillow 12.3 writes none that are smaller
+            # than its default ones, and saves an icon that it cannot open
+            options = {"sizes": [(4, 4)]} if fmt == "ICO" else {}
+            PILImage.new("RGB", (4, 4), (255, 0, 0)).save(buffer, fmt, **options)
             data = buffer.getvalue()
         drawing = self._convert(tmp_path, f"image.{fmt.lower()}", data)
         assert find_image_in_drawing(drawing) is not None
