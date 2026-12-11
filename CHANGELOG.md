@@ -232,6 +232,10 @@
   painted over the fill, so the fill did not cover the inner half of a wide stroke.
   The `markers` keyword is accepted but has no effect, and the property has none on
   a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
+- A `<use>` of a `<symbol>` without a `width` or a `height` now takes them from the
+  `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
+  The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
+  drawn as large as the whole page (#635).
 
 ## 2.5.0 (2026-11-27)
 

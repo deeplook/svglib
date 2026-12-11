@@ -3164,9 +3164,10 @@ class SvgRenderer:
     ) -> None:
         """Map the viewBox of a <symbol> to the viewport that its <use> makes.
 
-        The viewport is the width and height of the <use>, which are 100% of the
-        parent viewport by default, with its corner at the x and y of the <use>.
-        The viewBox is scaled to it as preserveAspectRatio says, as for an <svg>.
+        The viewport is the width and height of the <use>, which are the ones of the
+        <symbol>, else 100% of the parent viewport, with its corner at the x and y of
+        the <use>. The viewBox is scaled to it as preserveAspectRatio says, as for an
+        <svg>.
         """
         view_box = self.get_box(symbol)
         if not (view_box.width > 0 and view_box.height > 0):
@@ -3174,6 +3175,13 @@ class SvgRenderer:
         width, height = self.shape_converter.convert_length_attrs(
             use, "width", "height", defaults=(None,) * 2
         )
+        symbol_width, symbol_height = self.shape_converter.convert_length_attrs(
+            symbol, "width", "height", defaults=(None,) * 2
+        )
+        if width is None:
+            width = symbol_width
+        if height is None:
+            height = symbol_height
         main_box = self.attrConverter.main_box
         if width is None:
             width = main_box.width if main_box else view_box.width
