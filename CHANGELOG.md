@@ -25,12 +25,6 @@
 
 ### Added
 
-- The `paint-order` property is now supported for shapes, as an attribute, in `style`
-  attributes and in `<style>` rules, and it is inherited. With `paint-order="stroke"`
-  the stroke is painted under the fill, as in browsers, where the stroke was always
-  painted over the fill, so the fill did not cover the inner half of a wide stroke.
-  The `markers` keyword is accepted but has no effect, and the property has none on
-  a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
 
 ### Fixed
 
@@ -232,6 +226,12 @@
   `:root { --color: red }` or `svg { font-size: 20px }`, are now applied, as in
   browsers. They were ignored, because the root element was read before the rules
   were added, so what it sets was missing for all the elements in it (#634).
+- The `paint-order` property is now supported for shapes, as an attribute, in `style`
+  attributes and in `<style>` rules, and it is inherited. With `paint-order="stroke"`
+  the stroke is painted under the fill, as in browsers, where the stroke was always
+  painted over the fill, so the fill did not cover the inner half of a wide stroke.
+  The `markers` keyword is accepted but has no effect, and the property has none on
+  a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
 
 ## 2.5.0 (2026-11-27)
 
