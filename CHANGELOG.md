@@ -213,6 +213,10 @@
 - The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
   draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
   What was outside of the viewBox was drawn over the rest of the page (#626).
+- The `clip-path` of a `<clipPath>` is now applied, as in browsers: an element is
+  clipped by the `<clipPath>` it refers to and by the one that this refers to. It was
+  ignored, so the element was clipped by the first one only. A `<clipPath>` that
+  refers to itself, directly or through others, is not followed again (#633).
 
 ## 2.5.0 (2026-11-27)
 

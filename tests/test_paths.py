@@ -659,6 +659,96 @@ class TestPaths:
         assert clipping.points == [0, 0]
         assert clipping.operators == [_MOVETO, _CLOSEPATH]
 
+    def find_all_clippings(self, item):
+        if isinstance(item, ClippingPath):
+            return [item]
+        found = []
+        for child in getattr(item, "contents", []):
+            found.extend(self.find_all_clippings(child))
+        return found
+
+    @pytest.mark.parametrize(
+        "element",
+        [
+            pytest.param(
+                '<rect width="50" height="50" clip-path="url(#b)"/>', id="rect"
+            ),
+            pytest.param(
+                '<g clip-path="url(#b)"><rect width="50" height="50"/></g>', id="group"
+            ),
+            pytest.param(
+                '<switch clip-path="url(#b)"><rect width="50" height="50"/></switch>',
+                id="switch",
+            ),
+            pytest.param(
+                '<defs><rect id="r" width="50" height="50"/></defs>'
+                '<use href="#r" clip-path="url(#b)"/>',
+                id="use",
+            ),
+        ],
+    )
+    def test_clipping_path_with_a_clip_path_is_clipped_by_it(self, element):
+        """The clip-path of a <clipPath> clips it: the element is inside both."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <clipPath id="a"><rect width="70" height="100"/></clipPath>
+                <clipPath id="b" clip-path="url(#a)">
+                    <rect width="100" height="40"/>
+                </clipPath>
+                {element}
+            </svg>
+        """
+        )
+        outer, inner = self.find_all_clippings(drawing)
+        assert outer.getBounds() == pytest.approx((0, 0, 70, 100))
+        assert inner.getBounds() == pytest.approx((0, 0, 100, 40))
+
+    def test_clipping_path_with_a_clip_path_in_bounding_box_units(self):
+        drawing = drawing_from_svg(
+            """
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <clipPath id="a" clipPathUnits="objectBoundingBox">
+                    <rect width="0.5" height="1"/>
+                </clipPath>
+                <clipPath id="b" clip-path="url(#a)">
+                    <rect width="100" height="40"/>
+                </clipPath>
+                <rect x="20" y="20" width="60" height="60" clip-path="url(#b)"/>
+            </svg>
+        """
+        )
+        outer, inner = self.find_all_clippings(drawing)
+        assert outer.getBounds() == pytest.approx((20, 20, 50, 80))
+        assert inner.getBounds() == pytest.approx((0, 0, 100, 40))
+
+    def test_clipping_paths_that_refer_to_each_other(self):
+        """A reference cycle does not recurse for ever."""
+        drawing = drawing_from_svg(
+            """
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <clipPath id="a" clip-path="url(#b)">
+                    <rect width="70" height="100"/>
+                </clipPath>
+                <clipPath id="b" clip-path="url(#a)">
+                    <rect width="100" height="40"/>
+                </clipPath>
+                <clipPath id="c" clip-path="url(#c)">
+                    <rect width="100" height="40"/>
+                </clipPath>
+                <rect width="50" height="50" clip-path="url(#a)"/>
+                <rect width="50" height="50" clip-path="url(#c)"/>
+            </svg>
+        """
+        )
+        assert len(self.find_all_clippings(drawing)) >= 2
+
     def find_clipping(self, item):
         if isinstance(item, ClippingPath):
             return item

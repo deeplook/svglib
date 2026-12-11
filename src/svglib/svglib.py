@@ -64,7 +64,9 @@ from reportlab.graphics.shapes import (
     _renderPath,
 )
 from reportlab.lib import colors
+from reportlab.lib.attrmap import AttrMap, AttrMapValue
 from reportlab.lib.units import toLength
+from reportlab.lib.validators import isAnything
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import FILL_EVEN_ODD, FILL_NON_ZERO
 from reportlab.pdfgen.pdfimages import PDFImage
@@ -396,10 +398,18 @@ class ClippingPath(Path):
     as a clipping mask for other shapes.
     """
 
+    _attrMap = AttrMap(
+        BASE=Path,
+        outer=AttrMapValue(isAnything, desc="The clipping path that clips this one"),
+    )
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize the clipping path, optionally copying state from another shape."""
         copy_from = kwargs.pop("copy_from", None)
         Path.__init__(self, *args, **kwargs)
+        # The clipping path of the clip-path attribute of a <clipPath>, which
+        # clips the clipping path itself
+        self.outer: Optional[ClippingPath] = None
         if copy_from:
             self.__dict__.update(copy.deepcopy(copy_from.__dict__))
         self.isClipPath = 1
@@ -445,6 +455,24 @@ def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
         for i, value in enumerate(clipping.points)
     ]
     return result
+
+
+def _clip_items(
+    clipping: Any, get_bounds: Optional[Callable[[], tuple[float, ...]]] = None
+) -> list[Any]:
+    """Return the clipping paths to apply to an element, the outer one first.
+
+    A <clipPath> with a clip-path attribute is clipped by that clipping path, so
+    the element is clipped by both of them. `get_bounds` gives the bounding box
+    of the element, and is only called for a clipping path in the units of the
+    bounding box; without it, such a clipping path is used as it is.
+    """
+    if get_bounds is not None and isinstance(clipping, _BoundingBoxClippingPath):
+        clipping = _clip_to_bounds(clipping, get_bounds())
+    items = [clipping]
+    if clipping.outer is not None:
+        items = _clip_items(clipping.outer, get_bounds) + items
+    return items
 
 
 # CSS named colors that ReportLab lacks or defines differently (CSS Color 4).
@@ -2458,6 +2486,9 @@ class SvgRenderer:
         # refers to it, so it is built once per id. Rebuilding it for every
         # reference made the cost grow with the number of references.
         if ref not in self._clip_paths:
+            # A <clipPath> that refers to itself, directly or not, meets this entry
+            # while it is built and has no clipping path of the clip-path attribute
+            self._clip_paths[ref] = None
             self._clip_paths[ref] = self._build_clippath(
                 ref, find_shapes_from_node, lambda: has_zero_area
             )
@@ -2516,7 +2547,9 @@ class SvgRenderer:
             == "objectBoundingBox"
             else ClippingPath
         )
-        return clip_class(copy_from=combined_shape)
+        clip = clip_class(copy_from=combined_shape)
+        clip.outer = self.get_clippath(self.definitions[ref])
+        return clip
 
     def print_unused_attributes(self, node: NodeTracker) -> None:
         """Print any attributes that were not used during rendering.
@@ -2935,9 +2968,10 @@ class SvgRenderer:
         for child in node.iter_children():
             self.renderNode(child, parent=gr)
         if clipping:
-            if isinstance(clipping, _BoundingBoxClippingPath) and gr.contents:
-                clipping = _clip_to_bounds(clipping, gr.getBounds())
-            gr.contents.insert(0, clipping)
+            if gr.contents:
+                gr.contents[0:0] = _clip_items(clipping, gr.getBounds)
+            else:
+                gr.contents.insert(0, clipping)
 
         if transform:
             self.shape_converter.applyTransformOnGroup(transform, gr)
@@ -2978,7 +3012,8 @@ class SvgRenderer:
             gr = Group()
             self.renderNode(child, parent=gr)
             if clipping is not None:
-                gr.add(clipping)
+                for clip in _clip_items(clipping):
+                    gr.add(clip)
             return gr
 
         return None
@@ -3068,7 +3103,8 @@ class SvgRenderer:
         self._use_stack.append(target)
         try:
             if clipping:
-                group.add(clipping)
+                for clip in _clip_items(clipping):
+                    group.add(clip)
             if needs_clone:
                 # Append a copy of the referenced node as the <use> child (if not
                 # already done)
@@ -3299,7 +3335,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 )
                 if width and height:
                     bounds = (x, y, x + width, y + height)
-            group.add(_clip_to_bounds(clipping, bounds))
+            for clip in _clip_items(clipping, lambda: bounds):
+                group.add(clip)
             group.add(shape)
             shape = group
 
