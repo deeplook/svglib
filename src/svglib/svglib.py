@@ -1981,6 +1981,10 @@ class SvgRenderer:
                         # the gradient replaces a fallback color
                         _clear_fill(item)
                         item = self._apply_gradient_fill(item, grad_def)
+                elif _stroke_is_under_fill(
+                    self.attrConverter.findAttr(node, "paint-order")
+                ):
+                    item = _stroke_under_fill(item)
                 parent.add(item)
         else:
             ignored = True
@@ -3266,6 +3270,62 @@ def _clear_fill(item: Any) -> None:
             _clear_fill(child)
     elif getattr(item, "fillColor", None) is not None:
         item.fillColor = None
+
+
+_PAINT_ORDER_KEYWORDS = ("fill", "stroke", "markers")
+
+
+def _stroke_is_under_fill(paint_order: str) -> bool:
+    """Tell if a 'paint-order' value paints the stroke of a shape before its fill.
+
+    The keywords it lists come first, in that order, and the ones it leaves out
+    follow in the order fill, stroke, markers. An invalid value is ignored.
+    """
+    listed = _without_important(paint_order).lower().split()
+    if not listed or len(set(listed)) != len(listed):
+        return False
+    if any(keyword not in _PAINT_ORDER_KEYWORDS for keyword in listed):
+        return False
+    order = listed + [k for k in _PAINT_ORDER_KEYWORDS if k not in listed]
+    return order.index("stroke") < order.index("fill")
+
+
+def _paints_of(item: Any) -> tuple[bool, bool]:
+    """Tell if a shape, or the shapes in a group, have a fill and have a stroke."""
+    if isinstance(item, ClippingPath):
+        return False, False
+    if isinstance(item, Group):
+        paints = [_paints_of(child) for child in item.contents]
+        return any(fill for fill, _ in paints), any(stroke for _, stroke in paints)
+    return (
+        getattr(item, "fillColor", None) is not None,
+        getattr(item, "strokeColor", None) is not None,
+    )
+
+
+def _stroke_under_fill(item: Any) -> Any:
+    """Return a shape, or a group, with the stroke of its shapes under their fill.
+
+    A shape that has both a fill and a stroke becomes two shapes, the stroke and then
+    the fill, as ReportLab always paints the fill first. The shapes that are already
+    apart, such as the filled copy of a polyline, change places.
+    """
+    if isinstance(item, Group):
+        item.contents = [_stroke_under_fill(child) for child in item.contents]
+        paints = [_paints_of(child) for child in item.contents]
+        fills = [i for i, (fill, stroke) in enumerate(paints) if fill and not stroke]
+        strokes = [i for i, (fill, stroke) in enumerate(paints) if stroke and not fill]
+        contents = list(item.contents)
+        for index, source in zip(sorted(fills + strokes), strokes + fills):
+            item.contents[index] = contents[source]
+        return item
+    if _paints_of(item) != (True, True) or not hasattr(item, "copy"):
+        return item
+    stroke = item.copy()
+    stroke.fillColor = None
+    fill = item.copy()
+    fill.strokeColor = None
+    return Group(stroke, fill)
 
 
 def _href_of(node: Any) -> str:

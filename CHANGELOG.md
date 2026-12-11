@@ -23,6 +23,9 @@
   parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
   not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
 
+### Added
+
+
 ### Fixed
 
 - A gradient that refers with `href` to one that refers to another now takes the
@@ -223,6 +226,12 @@
   `:root { --color: red }` or `svg { font-size: 20px }`, are now applied, as in
   browsers. They were ignored, because the root element was read before the rules
   were added, so what it sets was missing for all the elements in it (#634).
+- The `paint-order` property is now supported for shapes, as an attribute, in `style`
+  attributes and in `<style>` rules, and it is inherited. With `paint-order="stroke"`
+  the stroke is painted under the fill, as in browsers, where the stroke was always
+  painted over the fill, so the fill did not cover the inner half of a wide stroke.
+  The `markers` keyword is accepted but has no effect, and the property has none on
+  a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
 - A `<use>` of a `<symbol>` without a `width` or a `height` now takes them from the
   `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
   The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
