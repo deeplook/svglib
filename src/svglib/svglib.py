@@ -30,6 +30,7 @@ import pathlib
 import re
 import shlex
 from collections import defaultdict, namedtuple
+from collections.abc import Callable
 from io import BytesIO
 from typing import (
     IO,
@@ -225,12 +226,82 @@ DELAYED = object()
 # opens an EPS file labeled image/png, and runs Ghostscript on it at rendering.
 DATA_URI_IMAGE_FORMATS = ("PNG", "JPEG")
 
+# The raster image formats Pillow may decode for an image that an <image> refers to
+# by its path. Left to choose the decoder from the bytes, it opens an EPS file with
+# any name, such as an uploaded "avatar.png", and runs Ghostscript on it. A format
+# of a Pillow plugin, such as HEIC with pillow-heif, can be added to this tuple.
+FILE_IMAGE_FORMATS = (
+    "PNG",
+    "JPEG",
+    "GIF",
+    "BMP",
+    "DIB",
+    "TIFF",
+    "WEBP",
+    "AVIF",
+    "ICO",
+    "CUR",
+    "PPM",
+    "TGA",
+    "PCX",
+    "JPEG2000",
+)
+
+
+def _file_image_formats() -> tuple[str, ...]:
+    """Return the formats of FILE_IMAGE_FORMATS that this Pillow knows.
+
+    Pillow raises KeyError for a format name it has no plugin for, such as AVIF in
+    versions before 11.3, so only the registered names are passed to it.
+    """
+    PILImage.init()
+    return tuple(name for name in FILE_IMAGE_FORMATS if name in PILImage.OPEN)
+
+
+# Max size of a gzip-compressed SVG (.svgz) after it is unpacked. A gzip file can
+# hold about 1000 times its size, so a limit on the size of the file does not bound
+# the document that is read from it. Parsing takes about 22 bytes of memory per byte
+# of XML, and converting about 100, so this is about 0.4 and 1.5 GB. A hand-drawn
+# SVG is well under 5 MB, and one with large embedded images, which gzip does not
+# shrink, is the kind that can go over; raise the limit for such files.
+MAX_SVGZ_BYTES = 16 * 1024 * 1024
+
+
+class _UnpackLimit:
+    """A file-like object that reads from a source up to a number of bytes.
+
+    Reading past the limit raises an OSError, so that a document in a compressed
+    file is not unpacked to a size much larger than the file.
+    """
+
+    def __init__(self, source: Any, limit: int) -> None:
+        self._source = source
+        self._limit = limit
+        self._count = 0
+
+    def read(self, size: Optional[int] = -1) -> bytes:
+        # Never ask the source for more than one byte past the limit
+        remaining = self._limit - self._count
+        if size is None or size < 0 or size > remaining + 1:
+            size = remaining + 1
+        data: bytes = self._source.read(size)
+        self._count += len(data)
+        if self._count > self._limit:
+            raise OSError(
+                f"the unpacked file is larger than {self._limit} bytes (MAX_SVGZ_BYTES)"
+            )
+        return data
+
+
 # Max number of <use> expansions per document, external SVGs included.
 MAX_USE_EXPANSIONS = 10_000
-# Max number of elements cloned by all <use> expansions of a document, external
+# Max cost of the elements cloned by all <use> expansions of a document, external
 # SVGs included. Every expansion copies and renders its whole target, so the
-# number of expansions alone doesn't bound the work.
+# number of expansions alone doesn't bound the work. An element costs 1, plus 1 for
+# each USE_CHARS_PER_COST characters of its attributes and text, as a long `d`
+# or `points` costs more to copy and to convert than a short one.
 MAX_USE_CLONED_ELEMENTS = 20_000
+USE_CHARS_PER_COST = 100
 
 logger = logging.getLogger(__name__)
 
@@ -407,7 +478,8 @@ class _VarExpansion:
 
     def __init__(self) -> None:
         self.replacements_left = _MAX_VAR_REPLACEMENTS
-        # (id of the node that declares it, name) -> its value, or None if invalid
+        # (id of the node that declares it, name) -> its value; an invalid one is
+        # not kept, as it can depend on the budget of the expansion that found it
         self.resolved: dict[tuple[int, str], Optional[str]] = {}
 
 
@@ -564,6 +636,8 @@ class AttributeConverter:
         self.main_box: Optional[Box] = None
         # Resolved once at render time from the root <svg> font-size; used by rem.
         self.root_font_size: float = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
+        # Per-rendering cache of resolved custom properties: (id(node), name) -> value.
+        self._resolved_vars: dict[tuple[int, str], Optional[str]] = {}
 
     def set_box(self, main_box: Optional[Box]) -> None:
         """Set the main viewbox for resolving percentage-based units.
@@ -647,12 +721,18 @@ class AttributeConverter:
             value = node.attrib.get(_CUSTOM_PROPERTY_PREFIX + name)
             if value is not None:
                 key = (id(node), name)
-                if key not in expansion.resolved:
-                    # Its own var() are those of the node that declares it
-                    expansion.resolved[key] = self._substitute_var(
-                        node, value.strip(), depth + 1, expansion
-                    )
-                return expansion.resolved[key]
+                if key in expansion.resolved:
+                    return expansion.resolved[key]
+                # Its own var() are those of the node that declares it
+                resolved = self._substitute_var(
+                    node, value.strip(), depth + 1, expansion
+                )
+                if resolved is not None:
+                    # Only a value is kept: None can also mean that this expansion
+                    # ran out of replacements or depth, which says nothing about
+                    # the other elements that reference the property.
+                    expansion.resolved[key] = resolved
+                return resolved
             node = node.parent
         return None
 
@@ -677,6 +757,7 @@ class AttributeConverter:
             return None
         if expansion is None:
             expansion = _VarExpansion()
+            expansion.resolved = self._resolved_vars
         lowered = value.lower()
         parts: list[str] = []
         position = length = 0
@@ -1305,6 +1386,17 @@ class CircularRefError(Exception):
     pass
 
 
+def _clone_cost(element: Any) -> int:
+    """Return the cost of cloning an element and its descendants."""
+    cost = 0
+    for item in element.iter():
+        size = len(item.text or "")
+        for name, value in item.attrib.items():
+            size += len(name) + len(value)
+        cost += 1 + size // USE_CHARS_PER_COST
+    return cost
+
+
 class _UseExpansionCounter:
     """Counts <use> expansions of a document and of the external SVGs it pulls in."""
 
@@ -1323,12 +1415,12 @@ class _UseExpansionCounter:
         if self.exhausted:
             # Expansions already under way when the budget ran out.
             return False
-        self.cloned_elements += sum(1 for _ in element.iter())
+        self.cloned_elements += _clone_cost(element)
         if self.cloned_elements > MAX_USE_CLONED_ELEMENTS:
             self.exhausted = True
             logger.error(
                 "Too many <use> and <image> expansions (more than %d cloned "
-                "elements), skipping the rest",
+                "elements, counting their attribute sizes), skipping the rest",
                 MAX_USE_CLONED_ELEMENTS,
             )
             return False
@@ -1711,6 +1803,7 @@ class SvgRenderer:
         Returns:
             A ReportLab Drawing object representing the SVG.
         """
+        self.attrConverter._resolved_vars.clear()
         node = NodeTracker.from_xml_root(svg_node)
         self._warn_old_inkscape(svg_node)
         self._set_root_font_size(node)
@@ -1719,6 +1812,7 @@ class SvgRenderer:
         self.attrConverter.set_box(view_box)
 
         main_group = self.renderSvg(node, outermost=True)
+        self.attrConverter._resolved_vars.clear()
         for xlink in self.waiting_use_nodes.keys():
             logger.debug("Ignoring unavailable object width ID %r.", xlink)
 
@@ -2262,16 +2356,26 @@ class SvgRenderer:
             A ClippingPath object, or None if no valid clipping path is found.
         """
 
+        has_zero_area = False
+
         def find_shapes_from_group(
             group: Any,
             shapes: list[Path],
             clip_rule: int,
         ) -> None:
             """Recursively find drawable shapes found within a group."""
+            nonlocal has_zero_area
+            # A filled <polyline> is converted to a polygon plus the polyline itself,
+            # and only that polyline is skipped, as the polygon is already used.
+            polygons = [
+                list(s.points) for s in group.contents if isinstance(s, Polygon)
+            ]
             for elem in group.contents:
                 if isinstance(elem, Group):
                     find_shapes_from_group(elem, shapes, clip_rule)
-                elif isinstance(elem, SolidShape):
+                elif isinstance(elem, SolidShape) or (
+                    isinstance(elem, PolyLine) and list(elem.points) not in polygons
+                ):
                     result = self.shape_converter.shapeToPath(elem, group.transform)
                     if result:
                         result.fillMode = clip_rule
@@ -2281,9 +2385,12 @@ class SvgRenderer:
                             "Unsupported shape type %s for clipping",
                             elem.__class__.__name__,
                         )
+                elif isinstance(elem, Line):
+                    has_zero_area = True
 
         def find_shapes_from_node(node: Any, shapes: list[Path]) -> None:
             """Find the shapes from the node."""
+            nonlocal has_zero_area
             for child in node.iter_children():
                 # Normally the fill-rule is used for the reportlab fillMode,
                 # but clip-rule is used instead when clipping.
@@ -2297,7 +2404,14 @@ class SvgRenderer:
                         clip_rule = FILL_EVEN_ODD
 
                 child_name = node_name(child)
-                valid_nodes = ["path", "rect", "circle", "ellipse", "polygon"]
+                valid_nodes = [
+                    "path",
+                    "rect",
+                    "circle",
+                    "ellipse",
+                    "polygon",
+                    "polyline",
+                ]
                 if child_name in valid_nodes:
                     item = self.shape_converter.convertShape(child_name, child)
                     if item is None:
@@ -2317,6 +2431,8 @@ class SvgRenderer:
                                 item.__class__.__name__,
                             )
 
+                elif child_name == "line":
+                    has_zero_area = True
                 elif child_name == "use":
                     # The clip-rule on the referenced element isn't handled yet.
                     grp = self.renderUse(child)
@@ -2342,18 +2458,26 @@ class SvgRenderer:
         # refers to it, so it is built once per id. Rebuilding it for every
         # reference made the cost grow with the number of references.
         if ref not in self._clip_paths:
-            self._clip_paths[ref] = self._build_clippath(ref, find_shapes_from_node)
+            self._clip_paths[ref] = self._build_clippath(
+                ref, find_shapes_from_node, lambda: has_zero_area
+            )
         template = self._clip_paths[ref]
         if template is None:
             return None
         return type(template)(copy_from=template)
 
-    def _build_clippath(self, ref: str, find_shapes_from_node: Any) -> Optional[Any]:
+    def _build_clippath(
+        self,
+        ref: str,
+        find_shapes_from_node: Any,
+        has_zero_area: Callable[[], bool],
+    ) -> Optional[Any]:
         """Build the clipping path of the <clipPath> with the given id.
 
         Args:
             ref: The id of the <clipPath>.
             find_shapes_from_node: The function collecting the shapes of a node.
+            has_zero_area: Tells whether a shape without area (a <line>) was found.
 
         Returns:
             A ClippingPath, or None if the <clipPath> has no usable shape.
@@ -2361,12 +2485,13 @@ class SvgRenderer:
         found_shapes: list[Path] = []
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
-            if all(
+            if has_zero_area() or all(
                 self._is_shape_in_error(child)
                 for child in self.definitions[ref].iter_children()
             ):
-                # A <clipPath> without any shape clips everything away. ReportLab
-                # ignores a clipping path without points, so use one without area.
+                # A <clipPath> without any shape or area (empty, lines only, or
+                # only shapes in error) clips everything away. ReportLab ignores a
+                # clipping path without points, so use one without area.
                 nothing = ClippingPath()
                 nothing.moveTo(0, 0)
                 nothing.closePath()
@@ -2568,9 +2693,13 @@ class SvgRenderer:
             else:
                 # A raster image path
                 try:
+                    # Refuse the formats that are not raster images, such as EPS,
+                    # before ReportLab opens the file with any decoder
+                    with PILImage.open(path, formats=_file_image_formats()):
+                        pass
                     # This will catch invalid images
                     PDFImage(path, 0, 0)
-                except OSError:
+                except (OSError, PILImage.DecompressionBombError):
                     logger.error("Unable to read the image %s. Skipping...", path)
                     return None
                 return path
@@ -2862,6 +2991,7 @@ class SvgRenderer:
         node.etree_element.set("__style_added", "1")
         if self.attrConverter.css_rules is not None:
             self.attrConverter.css_rules.add_styles(node.text or "")
+            self.attrConverter._resolved_vars.clear()
 
     def renderSymbol(self, node: NodeTracker) -> Any:
         """Render a <symbol> element as a ReportLab Group."""
@@ -3062,6 +3192,7 @@ class SvgShapeConverter:
         self.svg_source_file = path
         self.preserve_space = False
         self.definitions: dict[str, Any] = {}
+        self._text_path_samplers: dict[str, Optional[PathSampler]] = {}
 
     @classmethod
     def get_handled_shapes(cls) -> list[str]:
@@ -3092,6 +3223,29 @@ def _href_of(node: Any) -> str:
 def _starts_with_moveto(path_data: str) -> bool:
     """Tell whether path data starts with a moveto, without which it is not drawn."""
     return path_data.lstrip().startswith(("M", "m"))
+
+
+def _valid_paint(ac: Any, node: Any, name: str, value: Any, default: Any) -> Any:
+    """Skip a fill or stroke that is not a paint, as if it was not set.
+
+    A browser ignores such a value, so the shape takes the value it would
+    inherit, or the default.
+    """
+    skipped = False
+    while isinstance(value, str):
+        text = _without_important(value).strip()
+        if text.lower() == "none" or text.startswith("url("):
+            return value
+        if text and ac.convertColor(text) is not None:
+            return value
+        if not text:
+            return default if skipped else value
+        skipped = True
+        node = node.parent
+        if node is None:
+            return default
+        value = ac.findAttr(node, name)
+    return value
 
 
 def _without_important(value: Any) -> Any:
@@ -3127,7 +3281,16 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
         if clipping:
             group = Group()
-            group.add(_clip_to_bounds(clipping, shape.getBounds()))
+            bounds = shape.getBounds()
+            if name == "image":
+                # The bounding box of an image is its viewport, whatever the
+                # preserveAspectRatio does to the picture in it
+                x, y, width, height = self.convert_length_attrs(
+                    node, "x", "y", "width", "height"
+                )
+                if width and height:
+                    bounds = (x, y, x + width, y + height)
+            group.add(_clip_to_bounds(clipping, bounds))
             group.add(shape)
             shape = group
 
@@ -3207,7 +3370,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         nudge_points(points)
         return Line(*points)
 
-    def convertRect(self, node: Any) -> Optional[Rect]:
+    def convertRect(self, node: Any) -> Optional[Union[Rect, Path]]:
         """Convert an SVG <rect> element to a ReportLab Rect."""
         x, y, width, height, rx, ry = self.convert_length_attrs(
             node, "x", "y", "width", "height", "rx", "ry"
@@ -3226,7 +3389,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         rx = min(rx, width / 2)
         ry = min(ry, height / 2)
 
-        return Rect(x, y, width, height, rx=rx, ry=ry)
+        rect = Rect(x, y, width, height, rx=rx, ry=ry)
+        if rx and ry and rx != ry:
+            # The PDF renderer of ReportLab draws a rounded Rect with rx for both
+            # radii, so corners with two different radii are drawn as a path
+            return self.shapeToPath(rect)
+        return rect
 
     def convertCircle(self, node: Any) -> Optional[Circle]:
         """Convert an SVG <circle> element to a ReportLab Circle."""
@@ -3467,6 +3635,34 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             node = node.parent
         return False
 
+    def _text_path_sampler(self, ref: str, target: Any) -> Optional[PathSampler]:
+        """Return the sampler of the <path> a <textPath> follows, built once per id.
+
+        Converting and flattening the path is the costly part of a <textPath>, so
+        many references to one path would repeat it. The sampler is not changed
+        when glyphs are placed, so it can be shared.
+        """
+        if ref not in self._text_path_samplers:
+            self._text_path_samplers[ref] = self._build_text_path_sampler(target)
+        return self._text_path_samplers[ref]
+
+    def _build_text_path_sampler(self, target: Any) -> Optional[PathSampler]:
+        outline = self.convertPath(target)
+        if outline is None:
+            return None
+        path = outline.contents[-1]
+        group = Group()
+        if target.attrib.get("transform"):
+            self.applyTransformOnGroup(target.attrib["transform"], group)
+        a, b, c, d, e, f = group.transform
+        coords = path.points
+        moved = [
+            v
+            for x, y in zip(coords[::2], coords[1::2])
+            for v in (a * x + c * y + e, b * x + d * y + f)
+        ]
+        return PathSampler(flatten_path(path.operators, moved))
+
     def convertTextPath(
         self, path_node: Any, text_node: Any, preserve_space: bool
     ) -> Group:
@@ -3486,21 +3682,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         if target is None or node_name(target) != "path":
             logger.warning("Ignoring <textPath> with unusable href %r.", href)
             return gr
-        outline = self.convertPath(target)
-        if outline is None:
+        sampler = self._text_path_sampler(href[1:], target)
+        if sampler is None:
             return gr
-        path = outline.contents[-1]
-        group = Group()
-        if target.attrib.get("transform"):
-            self.applyTransformOnGroup(target.attrib["transform"], group)
-        a, b, c, d, e, f = group.transform
-        coords = path.points
-        moved = [
-            v
-            for x, y in zip(coords[::2], coords[1::2])
-            for v in (a * x + c * y + e, b * x + d * y + f)
-        ]
-        sampler = PathSampler(flatten_path(path.operators, moved))
 
         glyphs: list[tuple[str, float, Any]] = []
         for subnode, text, _is_tail in iter_text_node(path_node, preserve_space):
@@ -3738,8 +3922,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             # of the path with all subpaths closed, but without stroke.
             # https://bitbucket.org/rptlab/reportlab/issues/99/
             closed_path = NoStrokePath(copy_from=path)
-            for pointer in reversed(unclosed_subpath_pointers):
-                closed_path.operators.insert(pointer, _CLOSEPATH)
+            # Build the new operators in one pass, as an insert per subpath is
+            # quadratic in the number of subpaths. The pointers are increasing.
+            operators = path.operators
+            closed_operators = []
+            start = 0
+            for pointer in unclosed_subpath_pointers:
+                closed_operators.extend(operators[start:pointer])
+                closed_operators.append(_CLOSEPATH)
+                start = pointer
+            closed_operators.extend(operators[start:])
+            closed_path.operators = closed_operators
             gr.add(closed_path)
             path.fillColor = None
 
@@ -3752,12 +3945,21 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             node, "x", "y", "width", "height"
         )
         image = node._resolved_target
+        image_width = image_height = 0
+        if image:
+            if isinstance(image, str):
+                # An image file is kept as its path; its header has the size
+                try:
+                    with PILImage.open(image) as opened:
+                        image_width, image_height = opened.size
+                except (OSError, PILImage.DecompressionBombError):
+                    logger.warning("Unable to read the size of the image %s", image)
+            else:
+                image_width, image_height = image.size
 
         # If the width and/or height were not set then the image size
         # needs to be used as a fallback
-        if (not width or not height) and image and image.size:
-            image_width, image_height = image.size
-
+        if (not width or not height) and image:
             if image_width and image_height:
                 if width and not height:
                     height = width * image_height / image_width
@@ -3767,11 +3969,44 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     width = image_width
                     height = image_height
 
+        # The image is fitted into its viewport as preserveAspectRatio says, by
+        # default centered and as large as it fits without being distorted
+        viewport = (x, y, width, height)
+        par = re.fullmatch(
+            r"(none|x(?:Min|Mid|Max)Y(?:Min|Mid|Max))(?:\s+(meet|slice))?",
+            node.getAttribute("preserveAspectRatio").strip(),
+        )
+        # An invalid value is ignored: the default is xMidYMid meet
+        align = par.group(1) if par else "xMidYMid"
+        slice_ = par is not None and par.group(2) == "slice"
+        if align != "none" and image_width and image_height and width and height:
+            scale = (max if slice_ else min)(width / image_width, height / image_height)
+            free_x = width - image_width * scale
+            free_y = height - image_height * scale
+            if "xMin" not in align:
+                x += free_x if "xMax" in align else free_x / 2
+            if "YMin" not in align:
+                y += free_y if "YMax" in align else free_y / 2
+            width, height = image_width * scale, image_height * scale
+
         image = Image(x, y + height, width, height, image)
 
         group = Group(image)
         group.translate(0, (y + height) * 2)
         group.scale(1, -1)
+        if slice_ and (width > viewport[2] or height > viewport[3]):
+            # What is outside of the viewport is not drawn
+            vx, vy, vw, vh = viewport
+            clip = ClippingPath()
+            clip.moveTo(vx, vy)
+            clip.lineTo(vx + vw, vy)
+            clip.lineTo(vx + vw, vy + vh)
+            clip.lineTo(vx, vy + vh)
+            clip.closePath()
+            clipped = Group()
+            clipped.add(clip)
+            clipped.add(group)
+            return clipped
         return group
 
     def applyTransformOnGroup(self, transform: str, group: Any) -> None:
@@ -3895,6 +4130,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         # black, the default of browsers, for stroke as for fill
                         svgAttrValue = _without_important(
                             ac.findAttr(node.parent, "color") or "black"
+                        )
+                    if svgAttrName in ("fill", "stroke"):
+                        svgAttrValue = _valid_paint(
+                            ac, node, svgAttrName, svgAttrValue, defaults[index]
                         )
                     svgAttrValues.append(svgAttrValue)
                 try:
@@ -4097,7 +4336,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
 
             path.closePath()
 
-        elif isinstance(shape, Polygon):
+        elif isinstance(shape, (Polygon, PolyLine)):
             if len(shape.points) >= 2:
                 path.moveTo(shape.points[0], shape.points[1])
 
@@ -4150,7 +4389,15 @@ def svg2rlg(
 
     if isinstance(path, str) and os.path.splitext(path)[1].lower() == ".svgz":
         with gzip.open(path, "rb") as source:
-            svg_root = load_svg_file(source, resolve_entities=resolve_entities)
+            svg_root = load_svg_file(
+                cast(IO[bytes], _UnpackLimit(source, MAX_SVGZ_BYTES)),
+                resolve_entities=resolve_entities,
+            )
+    elif isinstance(path, gzip.GzipFile):
+        svg_root = load_svg_file(
+            cast(IO[bytes], _UnpackLimit(path, MAX_SVGZ_BYTES)),
+            resolve_entities=resolve_entities,
+        )
     else:
         svg_root = load_svg_file(path, resolve_entities=resolve_entities)
     if svg_root is None:

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Security
+
+- An `<image>` that refers to a file by its path, such as `href="avatar.png"`, was
+  opened by Pillow with the decoder chosen from the bytes of the file, as a `data:`
+  URI was before 2.5.0, so an EPS file with any name, such as an uploaded picture next
+  to the SVG, made it run Ghostscript, where that is installed, already in `svg2rlg()`
+  (CWE-20, CWE-94). Such an image is now decoded only if it is a raster image of one
+  of the formats in `FILE_IMAGE_FORMATS`: PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF,
+  ICO, CUR, PPM, TGA, PCX and JPEG 2000. Any other file is skipped with the error
+  that a file that is not an image already got. A format that a Pillow plugin adds,
+  such as HEIC with `pillow-heif`, can be added to that tuple. A file whose size
+  exceeds the limit of Pillow is skipped as well, instead of making `svg2rlg()`
+  raise (#630).
+- A `.svgz` file, or a `gzip.GzipFile`, that `svg2rlg()` reads was unpacked to any
+  size, so a file of a few kilobytes, which gzip can make a thousand times larger,
+  made it read and parse a document of many megabytes, in time and memory sized by
+  the unpacked document and not by the file (CWE-400). It is now read up to
+  `MAX_SVGZ_BYTES` (16 MiB) and refused beyond that, like a file that cannot be
+  parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
+  not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
+
 ### Fixed
 
 - The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
@@ -147,6 +168,43 @@
 - A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
   is now drawn up to that character, as in browsers. The character was skipped and the
   rest of the path was drawn, so the path got a shape that no browser shows (#621).
+- A `fill` or `stroke` that is not a color, such as `fill="foo"`, is now ignored as in
+  browsers: the shape takes the value it would inherit, or the default. It was not
+  painted at all, so `fill="foo"` drew nothing instead of black (#620).
+- A path with very many subpaths is now converted in linear time. Closing the
+  subpaths for the fill took a list insert for each one, so a 1 MB file of 256,000
+  `m` commands took 18 s, and now it takes 1 s (#623).
+- The budget of `<use>` expansions now counts the size of the cloned elements as well
+  as their number: an element costs 1, plus 1 for every 100 characters of its
+  attributes and text. A few hundred uses of an element with a very long `d` or
+  `points` copied and converted gigabytes of data (2000 uses of a path of 20,000
+  points: 5 minutes and 4.4 GB), and now the expansion stops after about 1 s (#625).
+- Many `<textPath>` elements that follow the same `<path>` now convert and sample it
+  once, not once for each reference. 200 references to a path of 2000 points took
+  1.7 s, and now take 0.09 s (#624).
+- A `<polyline>` and a `<line>` inside a `<clipPath>` are now handled, as in browsers.
+  A `<polyline>` clips to its area, closed implicitly, with or without a fill, and a
+  `<line>` has no area, so a `<clipPath>` with only lines clips everything away. They
+  were ignored, so the element was not clipped at all. A `<text>` in a `<clipPath>` is
+  still not supported (#579).
+- A CSS custom property that many elements reference with `var()` is now resolved once
+  per document, not at every reference, so a long value is no longer costly. A value
+  that is invalid because one element used up its replacements is not kept, so the
+  elements that come later still resolve it (#580).
+- A `<rect>` with two different corner radii, such as `rx="40" ry="10"`, now has
+  corners with both radii in a PDF, as in browsers. The PDF renderer of ReportLab
+  draws a rounded `Rect` with `rx` for both radii, so the corners were circles of
+  radius `rx`. Such a rect is now converted to a path; a rect with equal radii is
+  still a `Rect` (#627).
+- An `<image>` that refers to an image file and has no `width` or no `height` now
+  takes the missing size from the file, as one with a `data:` URI does since #483 and
+  as in browsers. The conversion failed with `AttributeError`, because the size was
+  read from the path of the file (#628).
+- A raster `<image>` is now fitted into its `width` and `height` as its
+  `preserveAspectRatio` says, by default centered and as large as it fits without
+  being distorted, as in browsers. It was stretched to fill them, so a photo in a
+  square `<image>` was squashed. With `slice` it fills them and what is outside is
+  cut off, and `none` stretches it as before (#629).
 
 ## 2.5.0 (2026-11-27)
 
