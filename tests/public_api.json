@@ -508,6 +508,9 @@
   "_MAX_VAR_REPLACEMENTS": {
    "what": "constant 1000"
   },
+  "_PAINT_ORDER_KEYWORDS": {
+   "what": "constant ('fill', 'stroke', 'markers')"
+  },
   "_RGB_HSL_RE": {
    "what": "external"
   },
@@ -594,6 +597,9 @@
   "_oklab_color": {
    "what": "callable(POSITIONAL_OR_KEYWORD:keyword)"
   },
+  "_paints_of": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:item)"
+  },
   "_parse_declarations": {
    "what": "callable(POSITIONAL_OR_KEYWORD:content)"
   },
@@ -614,6 +620,12 @@
   },
   "_starts_with_moveto": {
    "what": "callable(POSITIONAL_OR_KEYWORD:path_data)"
+  },
+  "_stroke_is_under_fill": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:paint_order)"
+  },
+  "_stroke_under_fill": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:item)"
   },
   "_valid_paint": {
    "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:name, POSITIONAL_OR_KEYWORD:value, POSITIONAL_OR_KEYWORD:default)"
