@@ -503,3 +503,68 @@ def test_href_wins_over_xlink_href(link, width):
     # the size of the drawing is in points, 0.75 of the user units
     left, _, right, _ = drawing.getBounds()
     assert right - left == width * 0.75
+
+
+def _clip_boxes(shape):
+    """The bounds of every clipping path in a drawing, but not of one with no points."""
+    found = []
+    if isinstance(shape, svglib.ClippingPath) and shape.points:
+        found.append(shape.getBounds())
+    for child in getattr(shape, "contents", []):
+        found.extend(_clip_boxes(child))
+    return found
+
+
+def _use_symbol(
+    symbol_attrs, content, use_attrs='width="40" height="40" x="10" y="10"'
+):
+    return drawing_from_svg(
+        f"""
+        <svg xmlns="http://www.w3.org/2000/svg"
+             xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">
+          <defs><symbol id="s" {symbol_attrs}>{content}</symbol></defs>
+          <use xlink:href="#s" {use_attrs}/>
+        </svg>
+        """
+    )
+
+
+class TestSymbolViewport:
+    def test_content_outside_the_viewport_is_clipped(self):
+        drawing = _use_symbol(
+            'viewBox="0 0 10 10"', '<rect width="20" height="20" fill="red"/>'
+        )
+        assert _clip_boxes(drawing) == [(0, 0, 40, 40)]
+
+    @pytest.mark.parametrize("overflow", ["visible", "auto", " VISIBLE "])
+    def test_overflow_visible_is_not_clipped(self, overflow):
+        drawing = _use_symbol(
+            f'viewBox="0 0 10 10" overflow="{overflow}"',
+            '<rect width="20" height="20" fill="red"/>',
+        )
+        assert _clip_boxes(drawing) == []
+
+    def test_content_inside_the_viewport_is_left_as_it_is(self):
+        drawing = _use_symbol(
+            'viewBox="0 0 10 10"', '<rect width="10" height="10" fill="red"/>'
+        )
+        assert _clip_boxes(drawing) == []
+
+    def test_empty_symbol_has_nothing_to_clip(self):
+        drawing = _use_symbol('viewBox="0 0 10 10"', "")
+        assert _clip_boxes(drawing) == []
+
+    def test_clip_path_without_points_has_no_bounds_to_clip(self):
+        drawing = _use_symbol(
+            'viewBox="0 0 10 10"',
+            '<clipPath id="c"><path d="M10"/></clipPath>'
+            '<rect width="20" height="20" fill="red" clip-path="url(#c)"/>',
+        )
+        assert _clip_boxes(drawing) == []
+
+    def test_slice_is_clipped_to_the_viewport(self):
+        drawing = _use_symbol(
+            'viewBox="0 0 20 10" preserveAspectRatio="xMidYMid slice"',
+            '<rect width="20" height="10" fill="red"/>',
+        )
+        assert _clip_boxes(drawing) == [(0, 0, 40, 40)]

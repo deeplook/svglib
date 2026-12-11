@@ -210,6 +210,9 @@
   browsers. A string has no `fillOpacity`, so the value was dropped and the text was
   always opaque. A value that is not finite, such as `fill-opacity="nan"`, is ignored
   (#622).
+- The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
+  draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
+  What was outside of the viewBox was drawn over the rest of the page (#626).
 
 ## 2.5.0 (2026-11-27)
 
