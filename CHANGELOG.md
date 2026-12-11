@@ -25,9 +25,6 @@
 
 ### Fixed
 
-- The `fill-opacity` and `opacity` of a `<text>` or `<tspan>` are now applied, as in
-  browsers. A string has no `fillOpacity`, so the value was dropped and the text was
-  always opaque.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
@@ -205,6 +202,10 @@
   being distorted, as in browsers. It was stretched to fill them, so a photo in a
   square `<image>` was squashed. With `slice` it fills them and what is outside is
   cut off, and `none` stretches it as before (#629).
+- The `fill-opacity` and `opacity` of a `<text>` or `<tspan>` are now applied, as in
+  browsers. A string has no `fillOpacity`, so the value was dropped and the text was
+  always opaque. A value that is not finite, such as `fill-opacity="nan"`, is ignored
+  (#622).
 
 ## 2.5.0 (2026-11-27)
 

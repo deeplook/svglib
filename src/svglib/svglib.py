@@ -4173,7 +4173,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 )
             except (AttributeError, KeyError, ValueError):
                 alpha = 1
-            alpha *= ac.findOpacity(node)
+            # A value that is not finite is invalid, so it is ignored as in browsers
+            group_opacity = ac.findOpacity(node)
+            alpha = alpha if math.isfinite(alpha) else 1
+            alpha *= group_opacity if math.isfinite(group_opacity) else 1
             if alpha != 1:
                 shape.fillColor.alpha = alpha * getattr(shape.fillColor, "alpha", 1)
         if (getattr(shape, "strokeWidth", None) or 0) < 0:

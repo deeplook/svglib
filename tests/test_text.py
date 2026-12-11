@@ -332,6 +332,11 @@ def _first_string(shape):
         ("", 'fill-opacity="0.4"', 0.4),
         ("", 'opacity="0.4"', 0.4),
         ("", "", 1),
+        ('fill-opacity="nan"', "", 1),
+        ('fill-opacity="nan%"', "", 1),
+        ('opacity="nan"', "", 1),
+        ('fill-opacity="nan" opacity="0.5"', "", 0.5),
+        ("", 'opacity="nan"', 1),
     ],
 )
 def test_text_opacity_is_in_the_alpha_of_its_fill(attrs, parent, alpha):
