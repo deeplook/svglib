@@ -202,6 +202,10 @@
   being distorted, as in browsers. It was stretched to fill them, so a photo in a
   square `<image>` was squashed. With `slice` it fills them and what is outside is
   cut off, and `none` stretches it as before (#629).
+- An invalid `baseline-shift`, such as `baseline-shift="x"`, `"nan"` or `"1e999"`, is
+  now ignored, as in browsers. It made the whole conversion fail with a `ValueError`
+  or an `OverflowError`. The keywords `sub`, `super` and `baseline` are now accepted
+  in any case, as in `baseline-shift="SUB"` (#615).
 
 ## 2.5.0 (2026-11-27)
 
