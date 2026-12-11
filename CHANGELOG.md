@@ -206,6 +206,10 @@
   browsers. A string has no `fillOpacity`, so the value was dropped and the text was
   always opaque. A value that is not finite, such as `fill-opacity="nan"`, is ignored
   (#622).
+- An invalid `baseline-shift`, such as `baseline-shift="x"`, `"nan"` or `"1e999"`, is
+  now ignored, as in browsers. It made the whole conversion fail with a `ValueError`
+  or an `OverflowError`. The keywords `sub`, `super` and `baseline` are now accepted
+  in any case, as in `baseline-shift="SUB"` (#615).
 
 ## 2.5.0 (2026-11-27)
 
