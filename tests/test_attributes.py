@@ -1090,6 +1090,51 @@ class TestStyleSheets:
         )
         assert main_group.contents[0].contents[2].contents[0].fontName == "Helvetica"
 
+    @staticmethod
+    def _first_rect(item):
+        if isinstance(item, Rect):
+            return item
+        for child in getattr(item, "contents", []):
+            found = TestStyleSheets._first_rect(child)
+            if found is not None:
+                return found
+        return None
+
+    @pytest.mark.parametrize(
+        "style, rect",
+        [
+            pytest.param("svg { fill: red }", "", id="svg"),
+            pytest.param(":root { fill: red }", "", id="root"),
+            pytest.param(
+                ":root { --c: red } rect { fill: var(--c) }", "", id="root-property"
+            ),
+            pytest.param(
+                "svg { --c: red }", 'style="fill: var(--c)"', id="svg-property"
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("style_first", [True, False], ids=["before", "after"])
+    def test_css_rule_for_the_root_element(self, style, rect, style_first):
+        """A rule for the root <svg> applies to it, and what it sets is inherited."""
+        style_tag = f"<style>{style}</style>"
+        content = f'<rect width="10" height="10" {rect}/>'
+        body = style_tag + content if style_first else content + style_tag
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            f"{body}</svg>"
+        )
+        assert self._first_rect(drawing).fillColor == colors.red
+
+    def test_css_rule_for_the_root_element_sets_the_font_size(self):
+        """The font size of the root <svg> is the one of the rule, for rem units."""
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+            "<style>svg { font-size: 50px }</style>"
+            '<rect width="2rem" height="1rem"/></svg>'
+        )
+        rect = self._first_rect(drawing)
+        assert (rect.width, rect.height) == (100, 50)
+
     def test_import_rule_no_crash(self):
         # Just test that svglib does not crash. Import rules are currently ignored.
         drawing = drawing_from_svg(

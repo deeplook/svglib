@@ -1836,6 +1836,9 @@ class SvgRenderer:
         self.attrConverter._resolved_vars.clear()
         node = NodeTracker.from_xml_root(svg_node)
         self._warn_old_inkscape(svg_node)
+        # The rules of a <style> apply to the root <svg> too, which is read for the
+        # font size: the rules are applied to a node when it is first read
+        self._add_style_rules(node)
         self._set_root_font_size(node)
         view_box = self.get_box(node, default_box=True)
         # Knowing the main box is useful for percentage units
@@ -2788,6 +2791,14 @@ class SvgRenderer:
             return Box(0, 0, width, height)
         return Box(0, 0, 0, 0)  # fallback
 
+    def _add_style_rules(self, node: NodeTracker) -> None:
+        """Add the rules of all the <style> elements in the tree of `node`."""
+        svg_ns = node.nsmap.get(None)
+        style_tag = f"{{{svg_ns}}}style" if svg_ns else "style"
+        for style_node in node.iter_subtree():
+            if style_node.tag == style_tag:
+                self.renderStyle(style_node)
+
     def renderSvg(self, node: NodeTracker, outermost: bool = False) -> Any:
         """Render an <svg> element into a ReportLab Group.
 
@@ -2809,11 +2820,8 @@ class SvgRenderer:
 
         # Rendering all definition nodes first. The gradients in them can be styled
         # by a <style> that comes after them, so all of its rules are added before.
+        self._add_style_rules(node)
         svg_ns = node.nsmap.get(None)
-        style_tag = f"{{{svg_ns}}}style" if svg_ns else "style"
-        for style_node in node.iter_subtree():
-            if style_node.tag == style_tag:
-                self.renderStyle(style_node)
         for def_node in node.iter_subtree():
             if def_node.tag == (f"{{{svg_ns}}}defs" if svg_ns else "defs"):
                 self.renderG(def_node)

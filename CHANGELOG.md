@@ -219,6 +219,10 @@
   `stroke-width`, `points`, `startOffset` and the size of a shape. A list of numbers in
   a `font-size` or in a `stroke-dashoffset` (`stroke-dashoffset="1 2"` with a
   `stroke-dasharray`, which raised a `TypeError`) is now ignored in the same way (#632).
+- The rules of a `<style>` for the root `<svg>`, such as `svg { fill: red }`,
+  `:root { --color: red }` or `svg { font-size: 20px }`, are now applied, as in
+  browsers. They were ignored, because the root element was read before the rules
+  were added, so what it sets was missing for all the elements in it (#634).
 
 ## 2.5.0 (2026-11-27)
 
