@@ -3156,9 +3156,18 @@ class SvgRenderer:
         fitted.translate(tx, ty)
         fitted.scale(x_scale, y_scale)
         fitted.translate(-view_box.x, -view_box.y)
-        if self._clips_overflow(symbol) and self._overflows(
-            fitted.getBounds(), (0, 0, width, height)
-        ):
+        overflows = False
+        if self._clips_overflow(symbol):
+            try:
+                bounds = fitted.getBounds()
+            except ValueError:
+                # A clip path without points has no bounds
+                bounds = None
+            # An empty group has no bounds either: there is nothing to clip
+            overflows = bounds is not None and self._overflows(
+                bounds, (0, 0, width, height)
+            )
+        if overflows:
             # What is outside of the viewport of the <use> is not drawn, as in
             # browsers; a drawing that fits in it is left as it is
             viewport = ClippingPath()
