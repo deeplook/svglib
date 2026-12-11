@@ -25,6 +25,12 @@
 
 ### Fixed
 
+- A length or number that is not finite (`nan`, `inf`, `1e999`) is now ignored, as in
+  browsers, through one helper used wherever lengths and numbers are converted. It made
+  the drawing fail with a `ValueError` or an `OverflowError` in `font-size`,
+  `stroke-width`, `points`, `startOffset` and the size of a shape. A list of numbers in
+  a `font-size` or in a `stroke-dashoffset` (`stroke-dashoffset="1 2"` with a
+  `stroke-dasharray`, which raised a `TypeError`) is now ignored in the same way (#616).
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).

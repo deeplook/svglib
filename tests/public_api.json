@@ -602,6 +602,9 @@
   "_parse_font_shorthand": {
    "what": "callable(POSITIONAL_OR_KEYWORD:value)"
   },
+  "_parse_number": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:value)"
+  },
   "_renderPath": {
    "what": "external"
   },
