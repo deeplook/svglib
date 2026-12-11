@@ -146,6 +146,9 @@
    ],
    "what": "class()"
   },
+  "Callable": {
+   "what": "external"
+  },
   "Circle": {
    "what": "external"
   },
@@ -201,6 +204,9 @@
    ],
    "what": "class(POSITIONAL_OR_KEYWORD:path, POSITIONAL_OR_KEYWORD:renderer)"
   },
+  "FILE_IMAGE_FORMATS": {
+   "what": "constant ('PNG', 'JPEG', 'GIF', 'BMP', 'DIB', 'TIFF', 'WEBP', 'AVIF', 'ICO', 'CUR', 'PPM', 'TGA', 'PCX', 'JPEG2000')"
+  },
   "FILL_EVEN_ODD": {
    "what": "constant 0"
   },
@@ -234,6 +240,9 @@
     "getBounds"
    ],
    "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
+  },
+  "MAX_SVGZ_BYTES": {
+   "what": "constant 16777216"
   },
   "MAX_USE_CLONED_ELEMENTS": {
    "what": "constant 20000"
@@ -349,8 +358,10 @@
     "SvgShapeConverter"
    ],
    "members": [
+    "_build_text_path_sampler",
     "_is_text_not_displayed",
     "_read_points",
+    "_text_path_sampler",
     "applyStyleOnShape",
     "applyTransformOnGroup",
     "convertCircle",
@@ -423,6 +434,9 @@
   },
   "TypedDict": {
    "what": "external"
+  },
+  "USE_CHARS_PER_COST": {
+   "what": "constant 100"
   },
   "Union": {
    "what": "external"
@@ -499,6 +513,15 @@
   "_URL_FALLBACK_RE": {
    "what": "external"
   },
+  "_UnpackLimit": {
+   "bases": [
+    "object"
+   ],
+   "members": [
+    "read"
+   ],
+   "what": "class(POSITIONAL_OR_KEYWORD:source, POSITIONAL_OR_KEYWORD:limit)"
+  },
   "_UseExpansionCounter": {
    "bases": [
     "object"
@@ -525,6 +548,9 @@
   "_clip_to_bounds": {
    "what": "callable(POSITIONAL_OR_KEYWORD:clipping, POSITIONAL_OR_KEYWORD:bounds)"
   },
+  "_clone_cost": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:element)"
+  },
   "_convert_palette_to_rgba": {
    "what": "callable(POSITIONAL_OR_KEYWORD:image)"
   },
@@ -536,6 +562,9 @@
   },
   "_expand_font_shorthand": {
    "what": "callable(POSITIONAL_OR_KEYWORD:declarations)"
+  },
+  "_file_image_formats": {
+   "what": "callable()"
   },
   "_find_clip_shape": {
    "what": "callable(POSITIONAL_OR_KEYWORD:item)"
@@ -581,6 +610,9 @@
   },
   "_starts_with_moveto": {
    "what": "callable(POSITIONAL_OR_KEYWORD:path_data)"
+  },
+  "_valid_paint": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:name, POSITIONAL_OR_KEYWORD:value, POSITIONAL_OR_KEYWORD:default)"
   },
   "_without_important": {
    "what": "callable(POSITIONAL_OR_KEYWORD:value)"
@@ -682,6 +714,9 @@
   },
   "_ARC_NUMBER": {
    "what": "constant '[\\\\s,]*([+-]?(?:\\\\d+(?:\\\\.\\\\d*)?|\\\\.\\\\d+)(?:[eE][+-]?\\\\d+)?)'"
+  },
+  "_NOT_PATH_NUMBER_RE": {
+   "what": "external"
   },
   "_NUMBER_RE": {
    "what": "external"

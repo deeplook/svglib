@@ -1,6 +1,7 @@
 """Paths, arcs and clipping paths."""
 
 import io
+import time
 
 import pytest
 from reportlab.graphics import renderPDF
@@ -143,6 +144,24 @@ class TestPaths:
         ]
         assert utils.split_arc_values("A", "1 2 3 2 1 4 5") == []
         assert utils.split_arc_values("A", "1 2 3 | 1 4 5") == []
+
+    @pytest.mark.parametrize(
+        "path_data, expected",
+        [
+            ("M10 10 L90 10 X 10 90 z", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            ("M10 10 L90 10 # 20 20", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            ("M10 10 L90 10 L5x0 20 z", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            ("M10 10 L90 10 L50 x", ["M", [10.0, 10.0], "L", [90.0, 10.0]]),
+            (
+                "M1e1 10 L9E1 1e1 z",
+                ["M", [10.0, 10.0], "L", [90.0, 10.0], "z", []],
+            ),
+        ],
+    )
+    def test_path_is_drawn_up_to_a_character_that_is_not_a_number(
+        self, path_data, expected
+    ):
+        assert utils.normalise_svg_path(path_data) == expected
 
     def test_path_normalisation(self):
         "Test path normalisation."
@@ -417,6 +436,141 @@ class TestPaths:
         # a path without area, as ReportLab ignores one without points
         assert clipping.points == [0, 0]
         assert clipping.operators == [_MOVETO, _CLOSEPATH]
+
+    @pytest.mark.parametrize(
+        "polyline",
+        [
+            pytest.param('<polyline points="0,0 20,0 20,20"/>', id="default-fill"),
+            pytest.param(
+                '<polyline fill="none" points="0,0 20,0 20,20"/>', id="fill-none"
+            ),
+        ],
+    )
+    def test_clipping_path_polyline_clips_to_area(self, polyline):
+        """A <polyline> inside <clipPath> clips to its implicitly closed fill area."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <clipPath id="clip">{polyline}</clipPath>
+                <rect width="50" height="50" clip-path="url(#clip)"/>
+            </svg>
+        """
+        )
+        clipping = self.find_clipping(drawing)
+        assert isinstance(clipping, ClippingPath)
+        assert clipping.operators[-1] == _CLOSEPATH
+        assert len(clipping.points) == 6
+
+    @pytest.mark.parametrize(
+        "clip",
+        [
+            pytest.param(
+                '<clipPath id="clip"><line x1="0" y1="0" x2="20" y2="20"/></clipPath>',
+                id="line",
+            ),
+            pytest.param(
+                '<clipPath id="clip"><g>'
+                '<line x1="0" y1="0" x2="20" y2="20"/>'
+                "</g></clipPath>",
+                id="line-in-group",
+            ),
+        ],
+    )
+    def test_clipping_path_line_clips_everything(self, clip):
+        """A <line> inside <clipPath> has no area and clips everything away."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                {clip}
+                <rect width="50" height="50" clip-path="url(#clip)"/>
+            </svg>
+        """
+        )
+        clipping = self.find_clipping(drawing)
+        assert isinstance(clipping, ClippingPath)
+        assert clipping.points == [0, 0]
+        assert clipping.operators == [_MOVETO, _CLOSEPATH]
+
+    def test_clipping_path_line_and_rect_clips_to_rect(self):
+        """A <line> alongside another shape does not drop the valid shape clip."""
+        drawing = drawing_from_svg(
+            """
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <clipPath id="clip">
+                    <line x1="0" y1="0" x2="20" y2="20"/>
+                    <rect x="0" y="0" width="25" height="25"/>
+                </clipPath>
+                <rect width="50" height="50" clip-path="url(#clip)"/>
+            </svg>
+        """
+        )
+        clipping = self.find_clipping(drawing)
+        assert isinstance(clipping, ClippingPath)
+        assert max(clipping.points) == 25
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(
+                '<polygon points="0,0 20,0 20,20"/>'
+                '<polyline fill="none" points="30,0 50,0 50,20"/>',
+                id="direct",
+            ),
+            pytest.param(
+                '<g><polygon points="0,0 20,0 20,20"/>'
+                '<polyline fill="none" points="30,0 50,0 50,20"/></g>',
+                id="group",
+            ),
+            pytest.param(
+                '<use href="#g"/>',
+                id="use-of-group",
+            ),
+        ],
+    )
+    def test_clipping_path_polygon_next_to_a_polyline_keeps_both(self, content):
+        """A polyline is only skipped when it is the copy of a filled polyline."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <defs><g id="g">
+                  <polygon points="0,0 20,0 20,20"/>
+                  <polyline fill="none" points="30,0 50,0 50,20"/>
+                </g></defs>
+                <clipPath id="clip">{content}</clipPath>
+                <rect width="50" height="50" clip-path="url(#clip)"/>
+            </svg>
+        """
+        )
+        clipping = self.find_clipping(drawing)
+        assert isinstance(clipping, ClippingPath)
+        # two triangles, each a moveto, two linetos and a closepath
+        assert len(clipping.points) == 12
+        assert clipping.operators.count(_CLOSEPATH) == 2
+
+    def test_clipping_path_filled_polyline_is_used_once(self):
+        """The polygon copy of a filled polyline is not added twice."""
+        drawing = drawing_from_svg(
+            """
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <defs><g id="g"><polyline points="0,0 20,0 20,20"/></g></defs>
+                <clipPath id="clip"><use href="#g"/></clipPath>
+                <rect width="50" height="50" clip-path="url(#clip)"/>
+            </svg>
+        """
+        )
+        clipping = self.find_clipping(drawing)
+        assert isinstance(clipping, ClippingPath)
+        assert len(clipping.points) == 6
 
     @pytest.mark.parametrize(
         "clip_path", ['clip-path="none"', 'style="clip-path: none"']
@@ -788,3 +942,33 @@ def test_empty_clip_path_is_cached_and_still_clips_everything():
     clips = _clippings(drawing_from_svg(svg))
     assert len(clips) == 3
     assert all(len(c.points) == 2 for c in clips)
+
+
+def _path_operators(d):
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f'<path d="{d}" fill="red"/></svg>'
+    )
+    drawing = drawing_from_svg(svg)
+    group = drawing.contents[0].contents[0]
+    return [shape.operators for shape in group.contents]
+
+
+def test_unclosed_subpaths_are_closed_for_the_fill_copy():
+    # moveTo = 0, lineTo = 1, closePath = 3; a path that is already closed is kept
+    closed, original = _path_operators("M0 0 L1 1 M2 2 L3 3 Z M4 4 L5 5")
+    assert closed == [0, 1, 3, 0, 1, 3, 0, 1, 3]
+    assert original == [0, 1, 0, 1, 3, 0, 1]
+
+
+def test_many_subpaths_are_closed_in_linear_time():
+    def convert(count):
+        start = time.process_time()
+        closed, _ = _path_operators("M0 0" + "m1 1" * count)
+        elapsed = time.process_time() - start
+        assert closed.count(3) == count + 1
+        return elapsed
+
+    small = min(convert(16000) for _ in range(2))
+    large = convert(64000)
+    assert large < 8 * small
