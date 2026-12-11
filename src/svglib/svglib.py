@@ -3533,7 +3533,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             shift_node = subnode
             while shift_node is not None and not baseLineShift_raw:
                 attrConv._applyStyleRules(shift_node)
-                baseLineShift_raw = shift_node.attrib.get("baseline-shift", "").strip()
+                baseLineShift_raw = (
+                    shift_node.attrib.get("baseline-shift", "").strip().lower()
+                )
                 if baseLineShift_raw == "inherit":
                     baseLineShift_raw = ""
                 if node_name(shift_node) == "text":
@@ -3549,12 +3551,14 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     if baseLineShift_raw.endswith("%"):
                         # A percentage of the line height, which svglib takes as the
                         # font size.
-                        baseLineShift = float(baseLineShift_raw[:-1]) / 100 * fs
+                        shift = float(baseLineShift_raw[:-1]) / 100 * fs
                     else:
                         shift = attrConv.convertLength(baseLineShift_raw, em_base=fs)
                         if not isinstance(shift, float):
                             raise ValueError(baseLineShift_raw)
-                        baseLineShift = shift
+                    if not math.isfinite(shift):
+                        raise ValueError(baseLineShift_raw)
+                    baseLineShift = shift
                 except ValueError:
                     # An invalid value is ignored, as in browsers
                     logger.warning(

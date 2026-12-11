@@ -209,7 +209,9 @@ class TestTextNode:
             "g": 50,
         }
 
-    @pytest.mark.parametrize("value", ["x", "x%", "1 2", "%"])
+    @pytest.mark.parametrize(
+        "value", ["x", "x%", "1 2", "%", "nan", "1e999", "-1e999", "nan%"]
+    )
     def test_invalid_baseline_shift_is_ignored(self, value):
         drawing = drawing_from_svg(
             f"""
@@ -221,6 +223,19 @@ class TestTextNode:
         )
         strings = drawing.contents[0].contents[0].contents
         assert {s.text: -s.y for s in strings} == {"a": 50, "b": 50, "c": 50}
+
+    @pytest.mark.parametrize("value", ["SUB", "Sub", " sub "])
+    def test_baseline_shift_keyword_in_any_case(self, value):
+        drawing = drawing_from_svg(
+            f"""
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+              <text x="10" y="50" font-size="20">a<tspan
+                    baseline-shift="{value}">b</tspan>c</text>
+            </svg>
+        """
+        )
+        strings = drawing.contents[0].contents[0].contents
+        assert {s.text: -s.y for s in strings} == {"a": 50, "b": 60, "c": 50}
 
     def test_baseline_shift_is_not_inherited_from_group(self):
         drawing = drawing_from_svg(
