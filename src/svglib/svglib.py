@@ -1736,7 +1736,7 @@ class SvgRenderer:
                 logger.warning("Ignoring invalid font-size %r", fs_str)
                 return
             if fs_px:
-                self.attrConverter.root_font_size = float(fs_px)  # type: ignore[arg-type]
+                self.attrConverter.root_font_size = float(fs_px)
 
     def _warn_old_inkscape(self, svg_node: Any) -> None:
         """Log a warning if the SVG was produced by an outdated Inkscape."""
