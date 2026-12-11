@@ -23,6 +23,15 @@
   parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
   not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
 
+### Added
+
+- The `paint-order` property is now supported for shapes, as an attribute, in `style`
+  attributes and in `<style>` rules, and it is inherited. With `paint-order="stroke"`
+  the stroke is painted under the fill, as in browsers, where the stroke was always
+  painted over the fill, so the fill did not cover the inner half of a wide stroke.
+  The `markers` keyword is accepted but has no effect, and the property has none on
+  a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
+
 ### Fixed
 
 - A gradient that refers with `href` to one that refers to another now takes the

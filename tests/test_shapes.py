@@ -363,3 +363,137 @@ class TestRectWithTwoRadii:
         )
         assert isinstance(shape, Rect)
         assert (shape.rx, shape.ry) == (40, 40)
+
+
+def _paint_layers(content):
+    """Return what each shape of a drawing paints, in the order of painting."""
+    layers = []
+    pending = [drawing_from_svg(content)]
+    while pending:
+        item = pending.pop()
+        if hasattr(item, "contents") and not isinstance(item, ClippingPath):
+            pending.extend(reversed(item.contents))
+            continue
+        painted = item.getProperties()
+        fill = painted.get("fillColor") is not None
+        stroke = painted.get("strokeColor") is not None
+        if fill or stroke:
+            layers.append("both" if fill and stroke else "fill" if fill else "stroke")
+    return layers
+
+
+def _svg_with(content):
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f"{content}</svg>"
+    )
+
+
+RECT = (
+    'x="20" y="20" width="60" height="60" fill="#e33" stroke="#06c" stroke-width="16"'
+)
+
+
+@pytest.mark.parametrize(
+    "paint_order, expected",
+    [
+        pytest.param(None, ["both"], id="none"),
+        pytest.param("normal", ["both"], id="normal"),
+        pytest.param("fill stroke", ["both"], id="fill-stroke"),
+        pytest.param("fill", ["both"], id="fill"),
+        pytest.param("markers", ["both"], id="markers"),
+        pytest.param("markers fill", ["both"], id="markers-fill"),
+        pytest.param("stroke", ["stroke", "fill"], id="stroke"),
+        pytest.param("stroke fill", ["stroke", "fill"], id="stroke-fill"),
+        pytest.param("STROKE", ["stroke", "fill"], id="upper-case"),
+        pytest.param("stroke markers", ["stroke", "fill"], id="stroke-markers"),
+        pytest.param("markers stroke", ["stroke", "fill"], id="markers-stroke"),
+        pytest.param("stroke bogus", ["both"], id="unknown-keyword"),
+        pytest.param("stroke stroke", ["both"], id="repeated-keyword"),
+        pytest.param("normal stroke", ["both"], id="normal-with-another"),
+        pytest.param("bogus", ["both"], id="invalid"),
+    ],
+)
+def test_paint_order_of_a_shape(paint_order, expected):
+    attribute = "" if paint_order is None else f' paint-order="{paint_order}"'
+    assert _paint_layers(_svg_with(f"<rect {RECT}{attribute}/>")) == expected
+
+
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        pytest.param(
+            f'<rect {RECT} style="paint-order: stroke"/>',
+            ["stroke", "fill"],
+            id="style",
+        ),
+        pytest.param(
+            f'<rect {RECT} style="paint-order: stroke !important"/>',
+            ["stroke", "fill"],
+            id="important",
+        ),
+        pytest.param(
+            f'<style>.o {{ paint-order: stroke }}</style><rect class="o" {RECT}/>',
+            ["stroke", "fill"],
+            id="css-rule",
+        ),
+        pytest.param(
+            f'<g paint-order="stroke"><rect {RECT}/></g>',
+            ["stroke", "fill"],
+            id="inherited",
+        ),
+        pytest.param(
+            f'<g paint-order="stroke"><rect {RECT} paint-order="normal"/></g>',
+            ["both"],
+            id="inherited-overridden",
+        ),
+        pytest.param(
+            f'<g paint-order="stroke"><rect {RECT}/><circle r="9" fill="#fc0"/></g>',
+            ["stroke", "fill", "fill"],
+            id="only-a-stroke-and-a-fill-are-split",
+        ),
+        pytest.param(
+            '<rect x="20" y="20" width="60" height="60" fill="#e33" '
+            'paint-order="stroke"/>',
+            ["fill"],
+            id="no-stroke",
+        ),
+        pytest.param(
+            '<rect x="20" y="20" width="60" height="60" fill="none" stroke="#06c" '
+            'paint-order="stroke"/>',
+            ["stroke"],
+            id="no-fill",
+        ),
+    ],
+)
+def test_paint_order_from_where_it_is_set(content, expected):
+    assert _paint_layers(_svg_with(content)) == expected
+
+
+@pytest.mark.parametrize(
+    "element",
+    [
+        '<polyline points="15,80 50,15 85,80" {paint}/>',
+        '<path d="M15 80 L50 15 L85 80" {paint}/>',
+        '<path d="M10 10 L40 10 L40 40 M60 60 L90 60 L90 90 Z" {paint}/>',
+    ],
+)
+def test_paint_order_of_shapes_drawn_in_two_layers(element):
+    """The fill of these shapes is a copy, which is painted first by default."""
+    paint = 'fill="#e33" stroke="#06c" stroke-width="10"'
+    normal = _paint_layers(_svg_with(element.format(paint=paint)))
+    stroke_first = _paint_layers(
+        _svg_with(element.format(paint=paint + ' paint-order="stroke"'))
+    )
+    assert normal == ["fill", "stroke"]
+    assert stroke_first == ["stroke", "fill"]
+
+
+def test_paint_order_of_a_gradient_fill_is_left_alone():
+    content = (
+        '<defs><linearGradient id="g"><stop offset="0" stop-color="#e33"/>'
+        '<stop offset="1" stop-color="#06c"/></linearGradient></defs>'
+        '<rect x="20" y="20" width="60" height="60" fill="url(#g)" stroke="#000" '
+        'stroke-width="8" paint-order="stroke"/>'
+    )
+    assert _paint_layers(_svg_with(content))
