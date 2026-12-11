@@ -3553,9 +3553,12 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                         # font size.
                         shift = float(baseLineShift_raw[:-1]) / 100 * fs
                     else:
-                        shift = attrConv.convertLength(baseLineShift_raw, em_base=fs)
-                        if not isinstance(shift, float):
+                        converted = attrConv.convertLength(
+                            baseLineShift_raw, em_base=fs
+                        )
+                        if not isinstance(converted, float):
                             raise ValueError(baseLineShift_raw)
+                        shift = converted
                     if not math.isfinite(shift):
                         raise ValueError(baseLineShift_raw)
                     baseLineShift = shift
