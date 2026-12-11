@@ -213,6 +213,10 @@
 - The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
   draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
   What was outside of the viewBox was drawn over the rest of the page (#626).
+- A `<use>` of a `<symbol>` without a `width` or a `height` now takes them from the
+  `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
+  The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
+  drawn as large as the whole page (#635).
 
 ## 2.5.0 (2026-11-27)
 

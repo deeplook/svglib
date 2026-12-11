@@ -562,6 +562,28 @@ class TestSymbolViewport:
         )
         assert _clip_boxes(drawing) == []
 
+    @pytest.mark.parametrize(
+        "symbol_size, use_size, viewport",
+        [
+            ('width="30" height="20"', "", (0, 0, 30, 20)),
+            ('width="30" height="20"', 'width="40" height="40"', (0, 0, 40, 40)),
+            ('width="30" height="20"', 'height="40"', (0, 0, 30, 40)),
+            ('width="30" height="20"', 'width="auto" height="auto"', (0, 0, 30, 20)),
+            ('width="50%"', 'height="40"', (0, 0, 50, 40)),
+            ("", "", (0, 0, 100, 100)),
+        ],
+    )
+    def test_size_of_the_symbol_is_the_default_size_of_the_use(
+        self, symbol_size, use_size, viewport
+    ):
+        """SVG 2: the width and height of a <symbol> are those of a <use> without."""
+        drawing = _use_symbol(
+            f'viewBox="0 0 10 10" {symbol_size}',
+            '<rect width="200" height="200" fill="red"/>',
+            use_attrs=f'x="10" y="10" {use_size}',
+        )
+        assert _clip_boxes(drawing) == [viewport]
+
     def test_slice_is_clipped_to_the_viewport(self):
         drawing = _use_symbol(
             'viewBox="0 0 20 10" preserveAspectRatio="xMidYMid slice"',
