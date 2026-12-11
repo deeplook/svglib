@@ -385,6 +385,7 @@
     "object"
    ],
    "members": [
+    "_add_style_rules",
     "_apply_gradient_fill",
     "_build_clippath",
     "_clips_overflow",

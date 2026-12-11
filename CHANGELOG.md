@@ -213,6 +213,10 @@
 - The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
   draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
   What was outside of the viewBox was drawn over the rest of the page (#626).
+- The rules of a `<style>` for the root `<svg>`, such as `svg { fill: red }`,
+  `:root { --color: red }` or `svg { font-size: 20px }`, are now applied, as in
+  browsers. They were ignored, because the root element was read before the rules
+  were added, so what it sets was missing for all the elements in it (#634).
 
 ## 2.5.0 (2026-11-27)
 
