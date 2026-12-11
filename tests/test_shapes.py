@@ -16,6 +16,7 @@ from svglib.svglib import ClippingPath
 from tests.utils import (
     drawing_from_svg,
     minimal_svg_node,
+    rect_radii,
 )
 
 
@@ -27,15 +28,14 @@ class TestRectNode:
         )
         rect = converter.convertRect(node)
         # rx/ry cannot be more than half the rect lengths.
-        assert rect.rx == 5
-        assert rect.ry == 1.5
+        assert rect_radii(rect) == (5, 1.5)
 
     def test_rx_ry_lonely(self):
         """If only rx or ry is present, the other default to the same value."""
         converter = svglib.Svg2RlgShapeConverter(None)
-        node = minimal_svg_node('<rect rx="2.5" width="10" height="3" x="0" y="0"/>')
+        node = minimal_svg_node('<rect rx="1.25" width="10" height="3" x="0" y="0"/>')
         rect = converter.convertRect(node)
-        assert rect.ry == 2.5
+        assert rect.ry == 1.25
         node = minimal_svg_node('<rect ry="1" width="10" height="3" x="0" y="0"/>')
         rect = converter.convertRect(node)
         assert rect.rx == 1
@@ -321,3 +321,45 @@ class TestNegativeSize:
         )
         ellipse = drawing.contents[0].contents[0]
         assert (ellipse.rx, ellipse.ry) == (20, 20)
+
+
+class TestRectWithTwoRadii:
+    """A rect with two different radii keeps both in the PDF."""
+
+    SVG = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120">'
+        '<rect x="20" y="10" width="160" height="100" rx="40" ry="10"/></svg>'
+    )
+
+    def test_corners_have_both_radii(self):
+        """The PDF renderer of ReportLab draws a Rect with rx for both radii."""
+        shape = drawing_from_svg(self.SVG).contents[0].contents[0]
+        assert shape.getBounds() == (20, 10, 180, 110)
+        assert rect_radii(shape) == (40, 10)
+
+    def test_pdf_has_both_radii(self):
+        """The PDF renderer of ReportLab drew a Rect with rx for both radii."""
+        import io
+        import re
+
+        from reportlab.graphics import renderPDF
+        from reportlab.pdfgen.canvas import Canvas
+
+        canvas = Canvas(io.BytesIO(), pageCompression=0)
+        renderPDF.draw(drawing_from_svg(self.SVG), canvas, 0, 0)
+        content = canvas.getpdfdata().decode("latin-1")
+        # The right side is a line from the end of the top right corner, 10 units
+        # below the top edge at y=10, to the start of the bottom right one, 10
+        # units above the bottom edge at y=110, not 40 units.
+        assert re.findall(r"\b180 ([\d.]+) l\b", content) == ["100"]
+
+    def test_equal_radii_stay_a_rect(self):
+        from reportlab.graphics.shapes import Rect
+
+        shape = (
+            drawing_from_svg(self.SVG.replace('ry="10"', 'ry="40"'))
+            .contents[0]
+            .contents[0]
+        )
+        assert isinstance(shape, Rect)
+        assert (shape.rx, shape.ry) == (40, 40)

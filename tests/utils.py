@@ -8,7 +8,7 @@ from typing import Any, Callable
 from lxml.etree import XML
 from PIL import Image
 from reportlab.graphics import renderPM
-from reportlab.graphics.shapes import Group
+from reportlab.graphics.shapes import Group, Path
 from reportlab.graphics.shapes import Image as ShapeImage
 
 from svglib.svglib import NodeTracker, svg2rlg
@@ -142,3 +142,15 @@ def find_image_in_drawing(item: Any) -> Any:
                 return result
 
     return None
+
+
+def rect_radii(shape: Any) -> tuple[float, float]:
+    """Return the corner radii of a converted <rect>.
+
+    A rect with two different radii is converted to a path that starts at the end
+    of the first corner, (x + rx, y), and goes through (x + width, y + ry).
+    """
+    if isinstance(shape, Path):
+        x0, y0, _, _ = shape.getBounds()
+        return shape.points[0] - x0, shape.points[9] - y0
+    return shape.rx, shape.ry

@@ -4,8 +4,10 @@ import logging
 from typing import Any
 
 import pytest
+from lxml import etree
 from reportlab.graphics.shapes import (
     Group,
+    Path,
     Rect,
 )
 from reportlab.lib import colors
@@ -214,6 +216,37 @@ class TestUseNode:
         assert self._count_rects(drawing) == 90
         hits = [r for r in caplog.records if "cloned elements" in r.message]
         assert len(hits) == 1
+
+    def test_use_cloned_budget_counts_the_size_of_attributes(self, caplog, monkeypatch):
+        """A long attribute costs 1 for every 100 characters, so big targets run out."""
+        monkeypatch.setattr(svglib, "MAX_USE_CLONED_ELEMENTS", 500)
+        # The path costs 1 + (10,000 + 12) // 100 = 101: four fit in 500.
+        d = "M0 0 " + "L1 1 " * 2000
+        with caplog.at_level(logging.ERROR, logger="svglib.svglib"):
+            drawing = drawing_from_svg(
+                '<svg xmlns="http://www.w3.org/2000/svg" '
+                'xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">'
+                f'<defs><path id="p" fill="none" d="{d}"/></defs>'
+                + '<use xlink:href="#p"/>' * 10
+                + "</svg>"
+            )
+        assert self._count_paths(drawing) == 4
+        hits = [r for r in caplog.records if "cloned elements" in r.message]
+        assert len(hits) == 1
+
+    def test_use_clone_cost_of_small_elements_is_one_each(self):
+        root = etree.fromstring(
+            '<g><rect width="1" height="1"/><text>' + "x" * 250 + "</text></g>"
+        )
+        # g, rect, and a text of 250 characters (1 + 2)
+        assert svglib._clone_cost(root) == 1 + 1 + 3
+
+    @staticmethod
+    def _count_paths(shape: Any) -> int:
+        return sum(
+            1 if isinstance(child, Path) else TestUseNode._count_paths(child)
+            for child in getattr(shape, "contents", [])
+        )
 
     def test_use_self_reference_is_skipped(self, caplog):
         """
