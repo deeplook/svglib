@@ -491,6 +491,20 @@ _HSL_HUE_ANGLE_RE = re.compile(
 )
 _DEGREES_PER_ANGLE_UNIT = {"deg": 1.0, "grad": 0.9, "rad": 180 / math.pi, "turn": 360.0}
 
+
+def _parse_number(value: Union[str, float]) -> float:
+    """Return the number in ``value`` as a float.
+
+    A value that is not a number, and the non-finite ones (``nan``, ``inf``,
+    ``1e999``), raise ValueError: SVG treats them as invalid, so the caller can
+    ignore the value as browsers do.
+    """
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {value!r}")
+    return number
+
+
 _FONT_SIZE_RE = re.compile(
     r"^(?:\d*\.?\d+(?:px|pt|pc|cm|mm|in|em|ex|rem|%)"
     r"|xx-small|x-small|small|medium|large|x-large|xx-large|larger|smaller)"
@@ -1022,12 +1036,12 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if text.endswith("%"):
             if self.main_box is None:
                 logger.error("Unable to resolve percentage unit without a main box")
-                return float(text[:-1])
+                return _parse_number(text[:-1])
             if attr_name is None:
                 logger.error(
                     "Unable to resolve percentage unit without knowing the node name"
                 )
-                return float(text[:-1])
+                return _parse_number(text[:-1])
             if attr_name in ("x", "cx", "x1", "x2", "width", "rx", "dx"):
                 full = self.main_box.width
             elif attr_name in ("y", "cy", "y1", "y2", "height", "ry", "dy"):
@@ -1039,25 +1053,27 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                 logger.error(
                     "Unable to detect if node %r is width or height", attr_name
                 )
-                return float(text[:-1])
-            return cast(float, float(text[:-1]) / 100 * full)
+                return _parse_number(text[:-1])
+            return cast(float, _parse_number(text[:-1]) / 100 * full)
         elif text.endswith("pc"):
             # 1 pc = 12 pt = 16 px user units
-            return float(text[:-2]) * 16
+            return _parse_number(text[:-2]) * 16
         elif text.endswith("pt"):
             # 1 pt = 1/72 in = 96/72 px user units
-            return float(text[:-2]) * (96 / 72)
+            return _parse_number(text[:-2]) * (96 / 72)
         elif text.endswith("rem"):
-            return float(text[:-3]) * self.root_font_size
+            return _parse_number(text[:-3]) * self.root_font_size
         elif text.endswith("em"):
-            return float(text[:-2]) * em_base
+            return _parse_number(text[:-2]) * em_base
         elif text.endswith("vmin"):
             if self.main_box is None:
                 logger.error("Unable to resolve vmin unit without a main box")
                 return default
             return cast(
                 float,
-                float(text[:-4]) / 100 * min(self.main_box.width, self.main_box.height),
+                _parse_number(text[:-4])
+                / 100
+                * min(self.main_box.width, self.main_box.height),
             )
         elif text.endswith("vmax"):
             if self.main_box is None:
@@ -1065,41 +1081,45 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                 return default
             return cast(
                 float,
-                float(text[:-4]) / 100 * max(self.main_box.width, self.main_box.height),
+                _parse_number(text[:-4])
+                / 100
+                * max(self.main_box.width, self.main_box.height),
             )
         elif text.endswith("vw"):
             if self.main_box is None:
                 logger.error("Unable to resolve vw unit without a main box")
                 return default
-            return cast(float, float(text[:-2]) / 100 * self.main_box.width)
+            return cast(float, _parse_number(text[:-2]) / 100 * self.main_box.width)
         elif text.endswith("vh"):
             if self.main_box is None:
                 logger.error("Unable to resolve vh unit without a main box")
                 return default
-            return cast(float, float(text[:-2]) / 100 * self.main_box.height)
+            return cast(float, _parse_number(text[:-2]) / 100 * self.main_box.height)
         elif text.endswith("q"):
             # 1q = 0.25 mm
-            return cast(float, float(text[:-1]) * toLength("1mm") / (4 * PX_TO_PT))
+            return cast(
+                float, _parse_number(text[:-1]) * toLength("1mm") / (4 * PX_TO_PT)
+            )
         elif text.endswith("px"):
             # px are user units (1:1)
-            return float(text[:-2])
+            return _parse_number(text[:-2])
         elif text.endswith("ex"):
             # The x-height of the text must be assumed to be 0.5em tall when the
             # text cannot be measured.
-            return float(text[:-2]) * em_base / 2
+            return _parse_number(text[:-2]) * em_base / 2
         elif text.endswith("ch"):
             # The advance measure of the "0" glyph must be assumed to be 0.5em
             # wide when the text cannot be measured.
-            return float(text[:-2]) * em_base / 2
+            return _parse_number(text[:-2]) * em_base / 2
 
         text = text.strip()
         try:
             # Bare numbers are user units (= px, SVG spec §5.9.2) — return as-is.
-            return float(text)
+            return _parse_number(text)
         except ValueError:
             pass
         # toLength handles mm, cm, in, etc. and returns points; convert to user units.
-        return cast(float, toLength(text) / PX_TO_PT)
+        return _parse_number(toLength(text) / PX_TO_PT)
 
     def findFontSize(self, svgNode: Any) -> float:
         """Return the computed font size of a node, in user units.
@@ -1118,8 +1138,12 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             return parent_size
         try:
             if value.endswith("%"):
-                return float(value[:-1]) / 100 * parent_size
-            return cast(float, self.convertLength(value, em_base=parent_size))
+                return _parse_number(value[:-1]) / 100 * parent_size
+            size = self.convertLength(value, em_base=parent_size)
+            if isinstance(size, list):
+                # Several numbers in a font-size are invalid, as for other lengths
+                raise ValueError(value)
+            return cast(float, size)
         except ValueError:
             # An invalid value is ignored, as in browsers: the size is inherited
             logger.warning("Ignoring invalid font-size %r", value)
@@ -1166,9 +1190,9 @@ class Svg2RlgAttributeConverter(AttributeConverter):
     def convertOpacity(self, svgAttr: str) -> float:
         """Convert an opacity string (number or percentage) to a float in [0, 1]."""
         if isinstance(svgAttr, str) and svgAttr.endswith("%"):
-            value = float(svgAttr[:-1]) / 100
+            value = _parse_number(svgAttr[:-1]) / 100
         else:
-            value = float(svgAttr)
+            value = _parse_number(svgAttr)
         return min(max(value, 0.0), 1.0)
 
     def convertFillRule(self, svgAttr: str) -> int:
@@ -1278,10 +1302,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         """Convert an SVG stroke-width string to a length."""
         return self.convertLength(svgAttr, attr_name="stroke-width")
 
-    def convertDashOffset(self, svgAttr: str) -> Union[float, list[float]]:
+    def convertDashOffset(self, svgAttr: str) -> float:
         """Convert an SVG stroke-dashoffset string to a length."""
-        strokeDashOffset = self.convertLength(svgAttr)
-        return strokeDashOffset
+        offset = self.convertLength(svgAttr, attr_name="stroke-dashoffset")
+        if isinstance(offset, list):
+            # Several numbers in an offset of one length are invalid
+            raise ValueError(svgAttr)
+        return offset
 
     def convertFontFamily(
         self,
@@ -1772,8 +1799,11 @@ class SvgRenderer:
             except ValueError:
                 logger.warning("Ignoring invalid font-size %r", fs_str)
                 return
+            if isinstance(fs_px, list):
+                logger.warning("Ignoring invalid font-size %r", fs_str)
+                return
             if fs_px:
-                self.attrConverter.root_font_size = float(fs_px)  # type: ignore[arg-type]
+                self.attrConverter.root_font_size = float(fs_px)
 
     def _warn_old_inkscape(self, svg_node: Any) -> None:
         """Log a warning if the SVG was produced by an outdated Inkscape."""
@@ -1806,6 +1836,9 @@ class SvgRenderer:
         self.attrConverter._resolved_vars.clear()
         node = NodeTracker.from_xml_root(svg_node)
         self._warn_old_inkscape(svg_node)
+        # The rules of a <style> apply to the root <svg> too, which is read for the
+        # font size: the rules are applied to a node when it is first read
+        self._add_style_rules(node)
         self._set_root_font_size(node)
         view_box = self.get_box(node, default_box=True)
         # Knowing the main box is useful for percentage units
@@ -1987,7 +2020,11 @@ class SvgRenderer:
             """
             raw = node.attrib.get(attr, "").strip()
             try:
-                return float(raw[:-1]) / 100.0 if raw.endswith("%") else float(raw)
+                return (
+                    _parse_number(raw[:-1]) / 100.0
+                    if raw.endswith("%")
+                    else _parse_number(raw)
+                )
             except ValueError:
                 return None
 
@@ -2003,12 +2040,12 @@ class SvgRenderer:
             raw_offset = child.attrib.get("offset", "0").strip()
             if raw_offset.endswith("%"):
                 try:
-                    offset = float(raw_offset[:-1]) / 100.0
+                    offset = _parse_number(raw_offset[:-1]) / 100.0
                 except ValueError:
                     offset = 0.0
             else:
                 try:
-                    offset = float(raw_offset)
+                    offset = _parse_number(raw_offset)
                 except ValueError:
                     offset = 0.0
             # The offset is from 0 to 1, and never less than the one before it
@@ -2740,7 +2777,7 @@ class SvgRenderer:
             # viewBox defines a unitless user-coordinate space (SVG spec §8.1).
             # Parse as raw floats — never apply unit conversion here.
             try:
-                values = [float(v) for v in view_box.replace(",", " ").split()]
+                values = [_parse_number(v) for v in view_box.replace(",", " ").split()]
             except ValueError:
                 values = []
             if len(values) == 4:
@@ -2753,6 +2790,14 @@ class SvgRenderer:
             )
             return Box(0, 0, width, height)
         return Box(0, 0, 0, 0)  # fallback
+
+    def _add_style_rules(self, node: NodeTracker) -> None:
+        """Add the rules of all the <style> elements in the tree of `node`."""
+        svg_ns = node.nsmap.get(None)
+        style_tag = f"{{{svg_ns}}}style" if svg_ns else "style"
+        for style_node in node.iter_subtree():
+            if style_node.tag == style_tag:
+                self.renderStyle(style_node)
 
     def renderSvg(self, node: NodeTracker, outermost: bool = False) -> Any:
         """Render an <svg> element into a ReportLab Group.
@@ -2775,11 +2820,8 @@ class SvgRenderer:
 
         # Rendering all definition nodes first. The gradients in them can be styled
         # by a <style> that comes after them, so all of its rules are added before.
+        self._add_style_rules(node)
         svg_ns = node.nsmap.get(None)
-        style_tag = f"{{{svg_ns}}}style" if svg_ns else "style"
-        for style_node in node.iter_subtree():
-            if style_node.tag == style_tag:
-                self.renderStyle(style_node)
         for def_node in node.iter_subtree():
             if def_node.tag == (f"{{{svg_ns}}}defs" if svg_ns else "defs"):
                 self.renderG(def_node)
@@ -3736,7 +3778,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         start = 0.0
         try:
             if offset_attr.endswith("%"):
-                start = float(offset_attr[:-1]) / 100 * sampler.length
+                start = _parse_number(offset_attr[:-1]) / 100 * sampler.length
             elif offset_attr:
                 offset = attrConv.convertLength(offset_attr)
                 if isinstance(offset, float):
@@ -4191,6 +4233,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 try:
                     phase = ac.convertDashOffset(_without_important(offset or "0"))
                 except (AttributeError, KeyError, ValueError):
+                    # An invalid offset is ignored, as in browsers
+                    logger.warning("Ignoring invalid stroke-dashoffset=%r", offset)
                     phase = 0
                 # The pattern repeats, and a negative offset moves it backwards.
                 phase %= sum(dash_array)
