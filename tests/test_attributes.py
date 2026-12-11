@@ -1,16 +1,19 @@
 """Attribute converters (colors, lengths, transforms), style sheets."""
 
 import io
+import logging
 import math
 import time
 from typing import Any
 
 import pytest
+from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import (
     Group,
     Path,
     Polygon,
     Rect,
+    String,
 )
 from reportlab.lib import colors
 from reportlab.lib.units import cm, inch
@@ -1304,6 +1307,105 @@ def test_list_in_an_attribute_of_one_length_is_as_if_missing():
 def test_list_in_the_position_of_a_text_is_kept():
     text = next(_leaf_shapes(_drawing_of('<text x="1 2 3" y="5">abc</text>')))
     assert text.x == 1
+
+
+@pytest.mark.parametrize(
+    "svg",
+    [
+        '<rect width="nan" height="5"/>',
+        '<rect width="1e999" height="5"/>',
+        '<line x1="0" y1="0" x2="5" y2="5" stroke="red" stroke-width="nan"/>',
+        '<polyline points="1e999,nan" stroke="red"/>',
+        '<polygon points="0,0 1e999,1 nan,2" stroke="red"/>',
+        '<text x="1" y="1" font-size="nan">abc</text>',
+        '<text x="1" y="1" font-size="1e999">abc</text>',
+        '<text x="1" y="1" font-size="12 14">abc</text>',
+        '<path id="p" d="M0 0 L5 0"/>'
+        + '<text><textPath href="#p" startOffset="nan">abc</textPath></text>',
+        '<line x1="0" y1="0" x2="5" y2="5" stroke="red" stroke-dasharray="1 1"'
+        + ' stroke-dashoffset="1 2"/>',
+        '<linearGradient id="g"><stop offset="nan" stop-color="red"/></linearGradient>'
+        + '<rect width="5" height="5" fill="url(#g)"/>',
+    ],
+)
+def test_non_finite_number_does_not_break_the_rendering(svg):
+    # nan, inf and 1e999 are invalid, as in browsers: the value is ignored and
+    # the drawing still renders, instead of failing with ValueError or OverflowError
+    drawing = _drawing_of(svg)
+    renderPDF.drawToFile(drawing, io.BytesIO())
+
+
+def test_non_finite_width_is_as_if_missing():
+    rect = next(_leaf_shapes(_drawing_of('<rect width="nan" height="5"/>')))
+    assert (rect.width, rect.height) == (0, 5)
+
+
+def test_non_finite_stroke_width_is_as_if_missing():
+    line = next(
+        _leaf_shapes(
+            _drawing_of('<line x2="5" y2="5" stroke="red" stroke-width="nan"/>')
+        )
+    )
+    assert line.strokeWidth == 1
+
+
+def test_non_finite_points_are_ignored(caplog):
+    with caplog.at_level(logging.WARNING):
+        shapes = list(
+            _leaf_shapes(_drawing_of('<polyline points="1e999,nan" stroke="red"/>'))
+        )
+    assert shapes == []
+    assert "Ignoring the points of '1e999' after an invalid value" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        'font-size="nan"',
+        'font-size="1e999"',
+        'font-size="12 14"',
+    ],
+)
+def test_invalid_font_size_is_as_if_missing(attribute, caplog):
+    with caplog.at_level(logging.WARNING):
+        invalid = next(
+            _leaf_shapes(_drawing_of(f'<text x="1" y="5" {attribute}>abc</text>'))
+        )
+        missing = next(_leaf_shapes(_drawing_of('<text x="1" y="5">abc</text>')))
+    assert (invalid.fontSize, invalid.y) == (missing.fontSize, missing.y)
+    assert "Ignoring invalid" in caplog.text
+
+
+def test_non_finite_text_path_offset_is_as_if_zero(caplog):
+    def strings(svg):
+        return [s for s in _leaf_shapes(_drawing_of(svg)) if isinstance(s, String)]
+
+    with caplog.at_level(logging.WARNING):
+        invalid = strings(
+            '<path id="p" d="M0 0 L5 0"/><text>'
+            '<textPath href="#p" startOffset="nan">abc</textPath></text>'
+        )
+        zero = strings(
+            '<path id="p" d="M0 0 L5 0"/><text>'
+            '<textPath href="#p" startOffset="0">abc</textPath></text>'
+        )
+    assert [s.x for s in invalid] == [s.x for s in zero]
+    assert "Ignoring invalid startOffset='nan'" in caplog.text
+
+
+@pytest.mark.parametrize("dasharray", ["1 1", "4 2"])
+def test_list_in_a_dash_offset_is_ignored(dasharray, caplog):
+    with caplog.at_level(logging.WARNING):
+        line = next(
+            _leaf_shapes(
+                _drawing_of(
+                    f'<line x2="5" y2="5" stroke="red" stroke-dasharray="{dasharray}"'
+                    ' stroke-dashoffset="1 2"/>'
+                )
+            )
+        )
+    assert line.strokeDashArray == [float(v) for v in dasharray.split()]
+    assert "Ignoring invalid stroke-dashoffset='1 2'" in caplog.text
 
 
 @pytest.mark.parametrize(
