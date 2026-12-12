@@ -574,6 +574,9 @@
   "_convert_palette_to_rgba": {
    "what": "callable(POSITIONAL_OR_KEYWORD:image)"
   },
+  "_current_color": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node)"
+  },
   "_default_language": {
    "what": "callable()"
   },

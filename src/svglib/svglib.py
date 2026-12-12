@@ -677,6 +677,20 @@ class CSSMatcher(cssselect2.Matcher):
 # Attribute converters (from SVG to RLG)
 
 
+def _current_color(ac: "Svg2RlgAttributeConverter", node: Any) -> str:
+    """Return the color that currentColor stands for on a node.
+
+    It is the color property of the node or of its closest ancestor that sets one.
+    A color of currentColor or inherit is the one of the parent.
+    """
+    while node is not None:
+        value = _without_important(ac.findAttr(node, "color"))
+        if value.lower() not in ("", "currentcolor", "inherit"):
+            return value
+        node = node.parent
+    return "black"
+
+
 class AttributeConverter:
     """An abstract class for converting SVG attributes to ReportLab properties."""
 
@@ -4396,9 +4410,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     ):
                         # the color property may be !important too; without one it is
                         # black, the default of browsers, for stroke as for fill
-                        svgAttrValue = _without_important(
-                            ac.findAttr(node.parent, "color") or "black"
-                        )
+                        svgAttrValue = _current_color(ac, node)
                     if svgAttrName in ("fill", "stroke"):
                         svgAttrValue = _valid_paint(
                             ac, node, svgAttrName, svgAttrValue, defaults[index]
