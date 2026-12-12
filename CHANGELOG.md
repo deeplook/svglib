@@ -242,6 +242,13 @@
   refers to itself, directly or through others, is not followed again, and a chain is
   followed up to `MAX_CLIP_PATH_CHAIN` (32) links, the rest being ignored with a
   warning, as a reference to a missing id is (#633).
+- The `transform-origin` of an element is now applied, as an attribute and in `style`,
+  as in browsers: its `transform` is made around that point. It was ignored, so a
+  `transform="rotate(45)" transform-origin="50 50"` turned the element around the
+  origin of the user space. The origin is in the user space of the element, with
+  lengths, percentages of the viewport and the keywords `left`, `center`, `right`,
+  `top` and `bottom`. An invalid origin, or a `transform-box` other than `view-box`,
+  leaves the transform as it was (#638).
 
 ## 2.5.0 (2026-11-27)
 
