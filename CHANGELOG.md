@@ -23,6 +23,9 @@
   parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
   not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
 
+### Added
+
+
 ### Fixed
 
 - A gradient that refers with `href` to one that refers to another now takes the
@@ -213,10 +216,32 @@
 - The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
   draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
   What was outside of the viewBox was drawn over the rest of the page (#626).
+- A length or number that is not finite (`nan`, `inf`, `1e999`) is now ignored, as in
+  browsers, through one helper used wherever lengths and numbers are converted. It made
+  the drawing fail with a `ValueError` or an `OverflowError` in `font-size`,
+  `stroke-width`, `points`, `startOffset` and the size of a shape. A list of numbers in
+  a `font-size` or in a `stroke-dashoffset` (`stroke-dashoffset="1 2"` with a
+  `stroke-dasharray`, which raised a `TypeError`) is now ignored in the same way (#632).
+- The rules of a `<style>` for the root `<svg>`, such as `svg { fill: red }`,
+  `:root { --color: red }` or `svg { font-size: 20px }`, are now applied, as in
+  browsers. They were ignored, because the root element was read before the rules
+  were added, so what it sets was missing for all the elements in it (#634).
+- The `paint-order` property is now supported for shapes, as an attribute, in `style`
+  attributes and in `<style>` rules, and it is inherited. With `paint-order="stroke"`
+  the stroke is painted under the fill, as in browsers, where the stroke was always
+  painted over the fill, so the fill did not cover the inner half of a wide stroke.
+  The `markers` keyword is accepted but has no effect, and the property has none on
+  a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
+- A `<use>` of a `<symbol>` without a `width` or a `height` now takes them from the
+  `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
+  The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
+  drawn as large as the whole page (#635).
 - The `clip-path` of a `<clipPath>` is now applied, as in browsers: an element is
   clipped by the `<clipPath>` it refers to and by the one that this refers to. It was
   ignored, so the element was clipped by the first one only. A `<clipPath>` that
-  refers to itself, directly or through others, is not followed again (#633).
+  refers to itself, directly or through others, is not followed again, and a chain is
+  followed up to `MAX_CLIP_PATH_CHAIN` (32) links, the rest being ignored with a
+  warning, as a reference to a missing id is (#633).
 
 ## 2.5.0 (2026-11-27)
 

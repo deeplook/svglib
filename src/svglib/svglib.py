@@ -304,6 +304,10 @@ MAX_USE_EXPANSIONS = 10_000
 # or `points` costs more to copy and to convert than a short one.
 MAX_USE_CLONED_ELEMENTS = 20_000
 USE_CHARS_PER_COST = 100
+# Max number of links followed in a chain of <clipPath>, each with a clip-path that
+# refers to the next. A link past the limit is ignored with a warning. The chain is
+# built with a call per link and is copied for every element that refers to it.
+MAX_CLIP_PATH_CHAIN = 32
 
 logger = logging.getLogger(__name__)
 
@@ -411,7 +415,11 @@ class ClippingPath(Path):
         # clips the clipping path itself
         self.outer: Optional[ClippingPath] = None
         if copy_from:
-            self.__dict__.update(copy.deepcopy(copy_from.__dict__))
+            # The clipping path of the clip-path attribute is never changed, so it
+            # is shared: copying a chain of them for every element is costly.
+            state = {k: v for k, v in copy_from.__dict__.items() if k != "outer"}
+            self.__dict__.update(copy.deepcopy(state))
+            self.outer = getattr(copy_from, "outer", None)
         self.isClipPath = 1
 
     def getProperties(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -518,6 +526,20 @@ _HSL_HUE_ANGLE_RE = re.compile(
     r"(hsla?\(\s*)([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(deg|grad|rad|turn)"
 )
 _DEGREES_PER_ANGLE_UNIT = {"deg": 1.0, "grad": 0.9, "rad": 180 / math.pi, "turn": 360.0}
+
+
+def _parse_number(value: Union[str, float]) -> float:
+    """Return the number in ``value`` as a float.
+
+    A value that is not a number, and the non-finite ones (``nan``, ``inf``,
+    ``1e999``), raise ValueError: SVG treats them as invalid, so the caller can
+    ignore the value as browsers do.
+    """
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"not a finite number: {value!r}")
+    return number
+
 
 _FONT_SIZE_RE = re.compile(
     r"^(?:\d*\.?\d+(?:px|pt|pc|cm|mm|in|em|ex|rem|%)"
@@ -1050,12 +1072,12 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         if text.endswith("%"):
             if self.main_box is None:
                 logger.error("Unable to resolve percentage unit without a main box")
-                return float(text[:-1])
+                return _parse_number(text[:-1])
             if attr_name is None:
                 logger.error(
                     "Unable to resolve percentage unit without knowing the node name"
                 )
-                return float(text[:-1])
+                return _parse_number(text[:-1])
             if attr_name in ("x", "cx", "x1", "x2", "width", "rx", "dx"):
                 full = self.main_box.width
             elif attr_name in ("y", "cy", "y1", "y2", "height", "ry", "dy"):
@@ -1067,25 +1089,27 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                 logger.error(
                     "Unable to detect if node %r is width or height", attr_name
                 )
-                return float(text[:-1])
-            return cast(float, float(text[:-1]) / 100 * full)
+                return _parse_number(text[:-1])
+            return cast(float, _parse_number(text[:-1]) / 100 * full)
         elif text.endswith("pc"):
             # 1 pc = 12 pt = 16 px user units
-            return float(text[:-2]) * 16
+            return _parse_number(text[:-2]) * 16
         elif text.endswith("pt"):
             # 1 pt = 1/72 in = 96/72 px user units
-            return float(text[:-2]) * (96 / 72)
+            return _parse_number(text[:-2]) * (96 / 72)
         elif text.endswith("rem"):
-            return float(text[:-3]) * self.root_font_size
+            return _parse_number(text[:-3]) * self.root_font_size
         elif text.endswith("em"):
-            return float(text[:-2]) * em_base
+            return _parse_number(text[:-2]) * em_base
         elif text.endswith("vmin"):
             if self.main_box is None:
                 logger.error("Unable to resolve vmin unit without a main box")
                 return default
             return cast(
                 float,
-                float(text[:-4]) / 100 * min(self.main_box.width, self.main_box.height),
+                _parse_number(text[:-4])
+                / 100
+                * min(self.main_box.width, self.main_box.height),
             )
         elif text.endswith("vmax"):
             if self.main_box is None:
@@ -1093,41 +1117,45 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                 return default
             return cast(
                 float,
-                float(text[:-4]) / 100 * max(self.main_box.width, self.main_box.height),
+                _parse_number(text[:-4])
+                / 100
+                * max(self.main_box.width, self.main_box.height),
             )
         elif text.endswith("vw"):
             if self.main_box is None:
                 logger.error("Unable to resolve vw unit without a main box")
                 return default
-            return cast(float, float(text[:-2]) / 100 * self.main_box.width)
+            return cast(float, _parse_number(text[:-2]) / 100 * self.main_box.width)
         elif text.endswith("vh"):
             if self.main_box is None:
                 logger.error("Unable to resolve vh unit without a main box")
                 return default
-            return cast(float, float(text[:-2]) / 100 * self.main_box.height)
+            return cast(float, _parse_number(text[:-2]) / 100 * self.main_box.height)
         elif text.endswith("q"):
             # 1q = 0.25 mm
-            return cast(float, float(text[:-1]) * toLength("1mm") / (4 * PX_TO_PT))
+            return cast(
+                float, _parse_number(text[:-1]) * toLength("1mm") / (4 * PX_TO_PT)
+            )
         elif text.endswith("px"):
             # px are user units (1:1)
-            return float(text[:-2])
+            return _parse_number(text[:-2])
         elif text.endswith("ex"):
             # The x-height of the text must be assumed to be 0.5em tall when the
             # text cannot be measured.
-            return float(text[:-2]) * em_base / 2
+            return _parse_number(text[:-2]) * em_base / 2
         elif text.endswith("ch"):
             # The advance measure of the "0" glyph must be assumed to be 0.5em
             # wide when the text cannot be measured.
-            return float(text[:-2]) * em_base / 2
+            return _parse_number(text[:-2]) * em_base / 2
 
         text = text.strip()
         try:
             # Bare numbers are user units (= px, SVG spec §5.9.2) — return as-is.
-            return float(text)
+            return _parse_number(text)
         except ValueError:
             pass
         # toLength handles mm, cm, in, etc. and returns points; convert to user units.
-        return cast(float, toLength(text) / PX_TO_PT)
+        return _parse_number(toLength(text) / PX_TO_PT)
 
     def findFontSize(self, svgNode: Any) -> float:
         """Return the computed font size of a node, in user units.
@@ -1146,8 +1174,12 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             return parent_size
         try:
             if value.endswith("%"):
-                return float(value[:-1]) / 100 * parent_size
-            return cast(float, self.convertLength(value, em_base=parent_size))
+                return _parse_number(value[:-1]) / 100 * parent_size
+            size = self.convertLength(value, em_base=parent_size)
+            if isinstance(size, list):
+                # Several numbers in a font-size are invalid, as for other lengths
+                raise ValueError(value)
+            return cast(float, size)
         except ValueError:
             # An invalid value is ignored, as in browsers: the size is inherited
             logger.warning("Ignoring invalid font-size %r", value)
@@ -1194,9 +1226,9 @@ class Svg2RlgAttributeConverter(AttributeConverter):
     def convertOpacity(self, svgAttr: str) -> float:
         """Convert an opacity string (number or percentage) to a float in [0, 1]."""
         if isinstance(svgAttr, str) and svgAttr.endswith("%"):
-            value = float(svgAttr[:-1]) / 100
+            value = _parse_number(svgAttr[:-1]) / 100
         else:
-            value = float(svgAttr)
+            value = _parse_number(svgAttr)
         return min(max(value, 0.0), 1.0)
 
     def convertFillRule(self, svgAttr: str) -> int:
@@ -1306,10 +1338,13 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         """Convert an SVG stroke-width string to a length."""
         return self.convertLength(svgAttr, attr_name="stroke-width")
 
-    def convertDashOffset(self, svgAttr: str) -> Union[float, list[float]]:
+    def convertDashOffset(self, svgAttr: str) -> float:
         """Convert an SVG stroke-dashoffset string to a length."""
-        strokeDashOffset = self.convertLength(svgAttr)
-        return strokeDashOffset
+        offset = self.convertLength(svgAttr, attr_name="stroke-dashoffset")
+        if isinstance(offset, list):
+            # Several numbers in an offset of one length are invalid
+            raise ValueError(svgAttr)
+        return offset
 
     def convertFontFamily(
         self,
@@ -1787,7 +1822,10 @@ class SvgRenderer:
         )
         self._external_svgs: dict[str, ExternalSVG] = {}
         self._use_expansions = _UseExpansionCounter()
-        self._clip_paths: dict[str, Optional[Any]] = {}
+        self._clip_paths: dict[tuple[str, int], Optional[Any]] = {}
+        # the ids of the <clipPath> being built, and how many links deep the build is
+        self._clip_paths_building: set[str] = set()
+        self._clip_chain_depth = 0
         self._use_stack: list[str] = []  # Targets being expanded, to detect cycles.
         self.attrConverter.css_rules = CSSMatcher()
 
@@ -1800,8 +1838,11 @@ class SvgRenderer:
             except ValueError:
                 logger.warning("Ignoring invalid font-size %r", fs_str)
                 return
+            if isinstance(fs_px, list):
+                logger.warning("Ignoring invalid font-size %r", fs_str)
+                return
             if fs_px:
-                self.attrConverter.root_font_size = float(fs_px)  # type: ignore[arg-type]
+                self.attrConverter.root_font_size = float(fs_px)
 
     def _warn_old_inkscape(self, svg_node: Any) -> None:
         """Log a warning if the SVG was produced by an outdated Inkscape."""
@@ -1834,6 +1875,9 @@ class SvgRenderer:
         self.attrConverter._resolved_vars.clear()
         node = NodeTracker.from_xml_root(svg_node)
         self._warn_old_inkscape(svg_node)
+        # The rules of a <style> apply to the root <svg> too, which is read for the
+        # font size: the rules are applied to a node when it is first read
+        self._add_style_rules(node)
         self._set_root_font_size(node)
         view_box = self.get_box(node, default_box=True)
         # Knowing the main box is useful for percentage units
@@ -1884,7 +1928,9 @@ class SvgRenderer:
         item = None
         name = node_name(node)
 
-        clipping = self.get_clippath(node)
+        # A <clipPath> is not clipped here: its clip-path is read when an element
+        # that refers to it is clipped, once all the ids are known.
+        clipping = None if name == "clipPath" else self.get_clippath(node)
         if name == "svg":
             item = self.renderSvg(node)
             parent.add(item)
@@ -1976,6 +2022,10 @@ class SvgRenderer:
                         # the gradient replaces a fallback color
                         _clear_fill(item)
                         item = self._apply_gradient_fill(item, grad_def)
+                elif _stroke_is_under_fill(
+                    self.attrConverter.findAttr(node, "paint-order")
+                ):
+                    item = _stroke_under_fill(item)
                 parent.add(item)
         else:
             ignored = True
@@ -2015,7 +2065,11 @@ class SvgRenderer:
             """
             raw = node.attrib.get(attr, "").strip()
             try:
-                return float(raw[:-1]) / 100.0 if raw.endswith("%") else float(raw)
+                return (
+                    _parse_number(raw[:-1]) / 100.0
+                    if raw.endswith("%")
+                    else _parse_number(raw)
+                )
             except ValueError:
                 return None
 
@@ -2031,12 +2085,12 @@ class SvgRenderer:
             raw_offset = child.attrib.get("offset", "0").strip()
             if raw_offset.endswith("%"):
                 try:
-                    offset = float(raw_offset[:-1]) / 100.0
+                    offset = _parse_number(raw_offset[:-1]) / 100.0
                 except ValueError:
                     offset = 0.0
             else:
                 try:
-                    offset = float(raw_offset)
+                    offset = _parse_number(raw_offset)
                 except ValueError:
                     offset = 0.0
             # The offset is from 0 to 1, and never less than the one before it
@@ -2481,18 +2535,33 @@ class SvgRenderer:
         if ref not in self.definitions:
             logger.warning("Unable to find a clipping path with id %s", ref)
             return None
-
-        # The clipping path depends only on the <clipPath>, not on the element that
-        # refers to it, so it is built once per id. Rebuilding it for every
-        # reference made the cost grow with the number of references.
-        if ref not in self._clip_paths:
-            # A <clipPath> that refers to itself, directly or not, meets this entry
+        if ref in self._clip_paths_building:
+            # A <clipPath> that refers to itself, directly or not, meets itself
             # while it is built and has no clipping path of the clip-path attribute
-            self._clip_paths[ref] = None
-            self._clip_paths[ref] = self._build_clippath(
-                ref, find_shapes_from_node, lambda: has_zero_area
+            return None
+        if self._clip_chain_depth >= MAX_CLIP_PATH_CHAIN:
+            logger.warning(
+                "Ignoring the clipping path with id %s: a chain of clip-path is "
+                "followed up to %d links",
+                ref,
+                MAX_CLIP_PATH_CHAIN,
             )
-        template = self._clip_paths[ref]
+            return None
+
+        # The clipping path depends only on the <clipPath> and on how many links of
+        # a chain come before it, not on the element that refers to it, so it is
+        # built once per id and depth. Rebuilding it for every reference made the
+        # cost grow with the number of references.
+        key = (ref, self._clip_chain_depth)
+        if key not in self._clip_paths:
+            self._clip_paths_building.add(ref)
+            try:
+                self._clip_paths[key] = self._build_clippath(
+                    ref, find_shapes_from_node, lambda: has_zero_area
+                )
+            finally:
+                self._clip_paths_building.discard(ref)
+        template = self._clip_paths[key]
         if template is None:
             return None
         return type(template)(copy_from=template)
@@ -2548,7 +2617,11 @@ class SvgRenderer:
             else ClippingPath
         )
         clip = clip_class(copy_from=combined_shape)
-        clip.outer = self.get_clippath(self.definitions[ref])
+        self._clip_chain_depth += 1
+        try:
+            clip.outer = self.get_clippath(self.definitions[ref])
+        finally:
+            self._clip_chain_depth -= 1
         return clip
 
     def print_unused_attributes(self, node: NodeTracker) -> None:
@@ -2773,7 +2846,7 @@ class SvgRenderer:
             # viewBox defines a unitless user-coordinate space (SVG spec §8.1).
             # Parse as raw floats — never apply unit conversion here.
             try:
-                values = [float(v) for v in view_box.replace(",", " ").split()]
+                values = [_parse_number(v) for v in view_box.replace(",", " ").split()]
             except ValueError:
                 values = []
             if len(values) == 4:
@@ -2786,6 +2859,14 @@ class SvgRenderer:
             )
             return Box(0, 0, width, height)
         return Box(0, 0, 0, 0)  # fallback
+
+    def _add_style_rules(self, node: NodeTracker) -> None:
+        """Add the rules of all the <style> elements in the tree of `node`."""
+        svg_ns = node.nsmap.get(None)
+        style_tag = f"{{{svg_ns}}}style" if svg_ns else "style"
+        for style_node in node.iter_subtree():
+            if style_node.tag == style_tag:
+                self.renderStyle(style_node)
 
     def renderSvg(self, node: NodeTracker, outermost: bool = False) -> Any:
         """Render an <svg> element into a ReportLab Group.
@@ -2808,11 +2889,8 @@ class SvgRenderer:
 
         # Rendering all definition nodes first. The gradients in them can be styled
         # by a <style> that comes after them, so all of its rules are added before.
+        self._add_style_rules(node)
         svg_ns = node.nsmap.get(None)
-        style_tag = f"{{{svg_ns}}}style" if svg_ns else "style"
-        for style_node in node.iter_subtree():
-            if style_node.tag == style_tag:
-                self.renderStyle(style_node)
         for def_node in node.iter_subtree():
             if def_node.tag == (f"{{{svg_ns}}}defs" if svg_ns else "defs"):
                 self.renderG(def_node)
@@ -3154,9 +3232,10 @@ class SvgRenderer:
     ) -> None:
         """Map the viewBox of a <symbol> to the viewport that its <use> makes.
 
-        The viewport is the width and height of the <use>, which are 100% of the
-        parent viewport by default, with its corner at the x and y of the <use>.
-        The viewBox is scaled to it as preserveAspectRatio says, as for an <svg>.
+        The viewport is the width and height of the <use>, which are the ones of the
+        <symbol>, else 100% of the parent viewport, with its corner at the x and y of
+        the <use>. The viewBox is scaled to it as preserveAspectRatio says, as for an
+        <svg>.
         """
         view_box = self.get_box(symbol)
         if not (view_box.width > 0 and view_box.height > 0):
@@ -3164,6 +3243,13 @@ class SvgRenderer:
         width, height = self.shape_converter.convert_length_attrs(
             use, "width", "height", defaults=(None,) * 2
         )
+        symbol_width, symbol_height = self.shape_converter.convert_length_attrs(
+            symbol, "width", "height", defaults=(None,) * 2
+        )
+        if width is None:
+            width = symbol_width
+        if height is None:
+            height = symbol_height
         main_box = self.attrConverter.main_box
         if width is None:
             width = main_box.width if main_box else view_box.width
@@ -3252,6 +3338,62 @@ def _clear_fill(item: Any) -> None:
             _clear_fill(child)
     elif getattr(item, "fillColor", None) is not None:
         item.fillColor = None
+
+
+_PAINT_ORDER_KEYWORDS = ("fill", "stroke", "markers")
+
+
+def _stroke_is_under_fill(paint_order: str) -> bool:
+    """Tell if a 'paint-order' value paints the stroke of a shape before its fill.
+
+    The keywords it lists come first, in that order, and the ones it leaves out
+    follow in the order fill, stroke, markers. An invalid value is ignored.
+    """
+    listed = _without_important(paint_order).lower().split()
+    if not listed or len(set(listed)) != len(listed):
+        return False
+    if any(keyword not in _PAINT_ORDER_KEYWORDS for keyword in listed):
+        return False
+    order = listed + [k for k in _PAINT_ORDER_KEYWORDS if k not in listed]
+    return order.index("stroke") < order.index("fill")
+
+
+def _paints_of(item: Any) -> tuple[bool, bool]:
+    """Tell if a shape, or the shapes in a group, have a fill and have a stroke."""
+    if isinstance(item, ClippingPath):
+        return False, False
+    if isinstance(item, Group):
+        paints = [_paints_of(child) for child in item.contents]
+        return any(fill for fill, _ in paints), any(stroke for _, stroke in paints)
+    return (
+        getattr(item, "fillColor", None) is not None,
+        getattr(item, "strokeColor", None) is not None,
+    )
+
+
+def _stroke_under_fill(item: Any) -> Any:
+    """Return a shape, or a group, with the stroke of its shapes under their fill.
+
+    A shape that has both a fill and a stroke becomes two shapes, the stroke and then
+    the fill, as ReportLab always paints the fill first. The shapes that are already
+    apart, such as the filled copy of a polyline, change places.
+    """
+    if isinstance(item, Group):
+        item.contents = [_stroke_under_fill(child) for child in item.contents]
+        paints = [_paints_of(child) for child in item.contents]
+        fills = [i for i, (fill, stroke) in enumerate(paints) if fill and not stroke]
+        strokes = [i for i, (fill, stroke) in enumerate(paints) if stroke and not fill]
+        contents = list(item.contents)
+        for index, source in zip(sorted(fills + strokes), strokes + fills):
+            item.contents[index] = contents[source]
+        return item
+    if _paints_of(item) != (True, True) or not hasattr(item, "copy"):
+        return item
+    stroke = item.copy()
+    stroke.fillColor = None
+    fill = item.copy()
+    fill.strokeColor = None
+    return Group(stroke, fill)
 
 
 def _href_of(node: Any) -> str:
@@ -3765,7 +3907,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         start = 0.0
         try:
             if offset_attr.endswith("%"):
-                start = float(offset_attr[:-1]) / 100 * sampler.length
+                start = _parse_number(offset_attr[:-1]) / 100 * sampler.length
             elif offset_attr:
                 offset = attrConv.convertLength(offset_attr)
                 if isinstance(offset, float):
@@ -4220,6 +4362,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 try:
                     phase = ac.convertDashOffset(_without_important(offset or "0"))
                 except (AttributeError, KeyError, ValueError):
+                    # An invalid offset is ignored, as in browsers
+                    logger.warning("Ignoring invalid stroke-dashoffset=%r", offset)
                     phase = 0
                 # The pattern repeats, and a negative offset moves it backwards.
                 phase %= sum(dash_array)

@@ -726,10 +726,20 @@ class TestPaths:
         assert outer.getBounds() == pytest.approx((20, 20, 50, 80))
         assert inner.getBounds() == pytest.approx((0, 0, 100, 40))
 
-    def test_clipping_paths_that_refer_to_each_other(self):
+    @pytest.mark.parametrize(
+        ("ref", "bounds"),
+        [
+            # a refers to b and b to a: the link that comes back is not followed
+            ("a", [(0, 0, 100, 40), (0, 0, 70, 100)]),
+            ("b", [(0, 0, 70, 100), (0, 0, 100, 40)]),
+            # c refers to itself
+            ("c", [(0, 0, 100, 40)]),
+        ],
+    )
+    def test_clipping_paths_that_refer_to_each_other(self, ref, bounds):
         """A reference cycle does not recurse for ever."""
         drawing = drawing_from_svg(
-            """
+            f"""
             <?xml version="1.0"?>
             <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
                  width="100" height="100">
@@ -742,12 +752,68 @@ class TestPaths:
                 <clipPath id="c" clip-path="url(#c)">
                     <rect width="100" height="40"/>
                 </clipPath>
-                <rect width="50" height="50" clip-path="url(#a)"/>
-                <rect width="50" height="50" clip-path="url(#c)"/>
+                <rect width="50" height="50" clip-path="url(#{ref})"/>
             </svg>
         """
         )
-        assert len(self.find_all_clippings(drawing)) >= 2
+        clippings = self.find_all_clippings(drawing)
+        assert [c.getBounds() for c in clippings] == [
+            pytest.approx(expected) for expected in bounds
+        ]
+
+    @staticmethod
+    def chain_svg(length, references=1):
+        """An SVG with a chain of clipPath, each one clipped by the next one."""
+        clip_paths = "".join(
+            f'<clipPath id="c{i}"'
+            + (f' clip-path="url(#c{i + 1})"' if i + 1 < length else "")
+            + f'><rect width="{100 - i % 50}" height="100"/></clipPath>'
+            for i in range(length)
+        )
+        rects = '<rect width="50" height="50" clip-path="url(#c0)"/>' * references
+        return (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+            f"{clip_paths}{rects}</svg>"
+        )
+
+    def test_clip_path_chain_longer_than_the_limit(self, caplog):
+        """A link past the limit is ignored with a warning, the others still clip."""
+        length = svglib.MAX_CLIP_PATH_CHAIN + 8
+        drawing = drawing_from_svg(self.chain_svg(length))
+        clippings = self.find_all_clippings(drawing)
+        assert len(clippings) == svglib.MAX_CLIP_PATH_CHAIN
+        # the outer one comes first: the links that were followed are c0 to c31
+        widths = [c.getBounds()[2] for c in clippings]
+        assert widths == [100 - i for i in reversed(range(svglib.MAX_CLIP_PATH_CHAIN))]
+        assert "Ignoring the clipping path with id c32" in caplog.text
+
+    def test_clip_path_chain_much_longer_than_the_recursion_limit(self):
+        drawing = drawing_from_svg(self.chain_svg(3000))
+        assert len(self.find_all_clippings(drawing)) == svglib.MAX_CLIP_PATH_CHAIN
+
+    def test_clip_path_chain_as_long_as_the_limit_is_not_cut(self, caplog):
+        length = svglib.MAX_CLIP_PATH_CHAIN
+        drawing = drawing_from_svg(self.chain_svg(length))
+        assert len(self.find_all_clippings(drawing)) == length
+        assert "Ignoring the clipping path" not in caplog.text
+
+    def test_clip_path_chain_referenced_by_many_elements(self, monkeypatch):
+        """Each reference is clipped by the whole chain, which is built only once."""
+        built = []
+        references = 200
+        length = 5
+        renderer_class = svglib.SvgRenderer
+        original_build = renderer_class._build_clippath
+
+        def counting_build(self, ref, *args, **kwargs):
+            built.append(ref)
+            return original_build(self, ref, *args, **kwargs)
+
+        monkeypatch.setattr(renderer_class, "_build_clippath", counting_build)
+        drawing = drawing_from_svg(self.chain_svg(length, references))
+        clippings = self.find_all_clippings(drawing)
+        assert len(clippings) == references * length
+        assert sorted(built) == sorted(f"c{i}" for i in range(length))
 
     def find_clipping(self, item):
         if isinstance(item, ClippingPath):
