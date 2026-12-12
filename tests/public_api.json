@@ -97,6 +97,12 @@
   "Any": {
    "what": "external"
   },
+  "AttrMap": {
+   "what": "external"
+  },
+  "AttrMapValue": {
+   "what": "external"
+  },
   "AttributeConverter": {
    "bases": [
     "object"
@@ -164,6 +170,7 @@
     "Path"
    ],
    "members": [
+    "_attrMap",
     "getProperties"
    ],
    "what": "class(VAR_POSITIONAL:args, VAR_KEYWORD:kwargs)"
@@ -240,6 +247,9 @@
     "getBounds"
    ],
    "what": "class(POSITIONAL_OR_KEYWORD:clip_shape, POSITIONAL_OR_KEYWORD:x0, POSITIONAL_OR_KEYWORD:y0, POSITIONAL_OR_KEYWORD:x1, POSITIONAL_OR_KEYWORD:y1, POSITIONAL_OR_KEYWORD:rl_colors, POSITIONAL_OR_KEYWORD:positions, POSITIONAL_OR_KEYWORD:extend, POSITIONAL_OR_KEYWORD:transform, POSITIONAL_OR_KEYWORD:alpha)"
+  },
+  "MAX_CLIP_PATH_CHAIN": {
+   "what": "constant 32"
   },
   "MAX_SVGZ_BYTES": {
    "what": "constant 16777216"
@@ -552,6 +562,9 @@
   "_clear_fill": {
    "what": "callable(POSITIONAL_OR_KEYWORD:item)"
   },
+  "_clip_items": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:clipping, POSITIONAL_OR_KEYWORD:get_bounds)"
+  },
   "_clip_to_bounds": {
    "what": "callable(POSITIONAL_OR_KEYWORD:clipping, POSITIONAL_OR_KEYWORD:bounds)"
   },
@@ -662,6 +675,9 @@
   },
   "get_global_font_map": {
    "what": "callable()"
+  },
+  "isAnything": {
+   "what": "external"
   },
   "iter_text_node": {
    "what": "callable(POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:preserve_space, POSITIONAL_OR_KEYWORD:level)"
