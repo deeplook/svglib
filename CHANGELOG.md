@@ -249,6 +249,10 @@
   lengths, percentages of the viewport and the keywords `left`, `center`, `right`,
   `top` and `bottom`. An invalid origin, or a `transform-box` other than `view-box`,
   leaves the transform as it was (#638).
+- The units of the CSS `transform` property are now read, as in browsers: `px` for
+  lengths and `deg`, `grad`, `rad` and `turn` for angles. A `style="transform:
+  rotate(45deg)"` or `translate(30px, 40px)` could not be parsed, so the element
+  was drawn without its transform (#637).
 
 ## 2.5.0 (2026-11-27)
 
