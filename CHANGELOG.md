@@ -28,9 +28,6 @@
 
 ### Fixed
 
-- `currentColor` now reads the `color` property of the element itself, as in browsers.
-  Only the ancestors were read, so `<rect color="blue" fill="currentColor"/>` was
-  painted black or with the color of its group.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
@@ -252,6 +249,13 @@
   lengths, percentages of the viewport and the keywords `left`, `center`, `right`,
   `top` and `bottom`. An invalid origin, or a `transform-box` other than `view-box`,
   leaves the transform as it was (#638).
+- The units of the CSS `transform` property are now read, as in browsers: `px` for
+  lengths and `deg`, `grad`, `rad` and `turn` for angles. A `style="transform:
+  rotate(45deg)"` or `translate(30px, 40px)` could not be parsed, so the element
+  was drawn without its transform (#637).
+- `currentColor` now reads the `color` property of the element itself, as in browsers.
+  Only the ancestors were read, so `<rect color="blue" fill="currentColor"/>` was
+  painted black or with the color of its group (#639).
 
 ## 2.5.0 (2026-11-27)
 
