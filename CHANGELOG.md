@@ -236,6 +236,12 @@
   `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
   The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
   drawn as large as the whole page (#635).
+- The `clip-path` of a `<clipPath>` is now applied, as in browsers: an element is
+  clipped by the `<clipPath>` it refers to and by the one that this refers to. It was
+  ignored, so the element was clipped by the first one only. A `<clipPath>` that
+  refers to itself, directly or through others, is not followed again, and a chain is
+  followed up to `MAX_CLIP_PATH_CHAIN` (32) links, the rest being ignored with a
+  warning, as a reference to a missing id is (#633).
 
 ## 2.5.0 (2026-11-27)
 
