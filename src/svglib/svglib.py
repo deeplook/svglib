@@ -64,7 +64,9 @@ from reportlab.graphics.shapes import (
     _renderPath,
 )
 from reportlab.lib import colors
+from reportlab.lib.attrmap import AttrMap, AttrMapValue
 from reportlab.lib.units import toLength
+from reportlab.lib.validators import isAnything
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import FILL_EVEN_ODD, FILL_NON_ZERO
 from reportlab.pdfgen.pdfimages import PDFImage
@@ -302,6 +304,10 @@ MAX_USE_EXPANSIONS = 10_000
 # or `points` costs more to copy and to convert than a short one.
 MAX_USE_CLONED_ELEMENTS = 20_000
 USE_CHARS_PER_COST = 100
+# Max number of links followed in a chain of <clipPath>, each with a clip-path that
+# refers to the next. A link past the limit is ignored with a warning. The chain is
+# built with a call per link and is copied for every element that refers to it.
+MAX_CLIP_PATH_CHAIN = 32
 
 logger = logging.getLogger(__name__)
 
@@ -396,12 +402,24 @@ class ClippingPath(Path):
     as a clipping mask for other shapes.
     """
 
+    _attrMap = AttrMap(
+        BASE=Path,
+        outer=AttrMapValue(isAnything, desc="The clipping path that clips this one"),
+    )
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Initialize the clipping path, optionally copying state from another shape."""
         copy_from = kwargs.pop("copy_from", None)
         Path.__init__(self, *args, **kwargs)
+        # The clipping path of the clip-path attribute of a <clipPath>, which
+        # clips the clipping path itself
+        self.outer: Optional[ClippingPath] = None
         if copy_from:
-            self.__dict__.update(copy.deepcopy(copy_from.__dict__))
+            # The clipping path of the clip-path attribute is never changed, so it
+            # is shared: copying a chain of them for every element is costly.
+            state = {k: v for k, v in copy_from.__dict__.items() if k != "outer"}
+            self.__dict__.update(copy.deepcopy(state))
+            self.outer = getattr(copy_from, "outer", None)
         self.isClipPath = 1
 
     def getProperties(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -445,6 +463,24 @@ def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
         for i, value in enumerate(clipping.points)
     ]
     return result
+
+
+def _clip_items(
+    clipping: Any, get_bounds: Optional[Callable[[], tuple[float, ...]]] = None
+) -> list[Any]:
+    """Return the clipping paths to apply to an element, the outer one first.
+
+    A <clipPath> with a clip-path attribute is clipped by that clipping path, so
+    the element is clipped by both of them. `get_bounds` gives the bounding box
+    of the element, and is only called for a clipping path in the units of the
+    bounding box; without it, such a clipping path is used as it is.
+    """
+    if get_bounds is not None and isinstance(clipping, _BoundingBoxClippingPath):
+        clipping = _clip_to_bounds(clipping, get_bounds())
+    items = [clipping]
+    if clipping.outer is not None:
+        items = _clip_items(clipping.outer, get_bounds) + items
+    return items
 
 
 # CSS named colors that ReportLab lacks or defines differently (CSS Color 4).
@@ -650,8 +686,11 @@ _TRANSFORM_UNITS = {
     "rad": 180 / math.pi,
     "turn": 360.0,
 }
+# A match starts only at the start of a number, and there is one way to split its
+# digits, so a long run of digits is read in linear time.
 _TRANSFORM_UNIT_RE = re.compile(
-    r"([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(px|deg|grad|rad|turn)\b"
+    r"(?<![\d.])([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+    r"(px|deg|grad|rad|turn)\b"
 )
 
 
@@ -1003,6 +1042,71 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                 if word not in names:
                     names.append(word)
         return names
+
+    _ORIGIN_KEYWORDS = {
+        "left": "0%",
+        "top": "0%",
+        "center": "50%",
+        "right": "100%",
+        "bottom": "100%",
+    }
+
+    def getTransform(self, node: Any) -> str:
+        """Return the transform of a node, with its transform-origin applied.
+
+        The transform is applied around the origin, as in browsers: the element is
+        moved so that the origin is the center of the transform. The origin is in
+        the user space of the element, which is the default transform-box of an SVG
+        element; with another transform-box the origin is ignored.
+
+        Args:
+            node: The NodeTracker object for the SVG node.
+
+        Returns:
+            The transform string of the node, which is empty if it has none.
+        """
+        transform: str = node.getAttribute("transform")
+        origin = node.getAttribute("transform-origin")
+        if not transform or not origin:
+            return transform
+        if node.getAttribute("transform-box").strip() not in ("", "view-box"):
+            return transform
+        position = self._parse_transform_origin(origin)
+        if position is None or position == (0, 0):
+            return transform
+        x, y = position
+        return f"translate({x} {y}) {transform} translate({-x} {-y})"
+
+    def _parse_transform_origin(self, origin: str) -> Optional[tuple[float, float]]:
+        """Return the x and y of a transform-origin in user units, or None if invalid.
+
+        The keywords and the percentages are of the main box. A third value, the
+        z offset, has no effect on a 2D transform and is ignored.
+        """
+        words = origin.lower().replace(",", " ").split()
+        if not 1 <= len(words) <= 3:
+            return None
+        words = words[:2]
+        if len(words) == 1:
+            # one value is the horizontal one, unless it is top or bottom
+            words = [words[0], "center"]
+            if words[0] in ("top", "bottom"):
+                words.reverse()
+        if words[0] in ("top", "bottom") or words[1] in ("left", "right"):
+            words.reverse()
+        if words[0] in ("top", "bottom") or words[1] in ("left", "right"):
+            return None
+        values = []
+        for word, name in zip(words, ("x", "y")):
+            word = self._ORIGIN_KEYWORDS.get(word, word)
+            try:
+                value = self.convertLength(word, attr_name=name)
+            except ValueError:
+                return None
+            if isinstance(value, list) or not math.isfinite(value):
+                return None
+            values.append(value)
+        return values[0], values[1]
 
     def convertLength(
         self,
@@ -1806,7 +1910,10 @@ class SvgRenderer:
         )
         self._external_svgs: dict[str, ExternalSVG] = {}
         self._use_expansions = _UseExpansionCounter()
-        self._clip_paths: dict[str, Optional[Any]] = {}
+        self._clip_paths: dict[tuple[str, int], Optional[Any]] = {}
+        # the ids of the <clipPath> being built, and how many links deep the build is
+        self._clip_paths_building: set[str] = set()
+        self._clip_chain_depth = 0
         self._use_stack: list[str] = []  # Targets being expanded, to detect cycles.
         self.attrConverter.css_rules = CSSMatcher()
 
@@ -1909,7 +2016,9 @@ class SvgRenderer:
         item = None
         name = node_name(node)
 
-        clipping = self.get_clippath(node)
+        # A <clipPath> is not clipped here: its clip-path is read when an element
+        # that refers to it is clipped, once all the ids are known.
+        clipping = None if name == "clipPath" else self.get_clippath(node)
         if name == "svg":
             item = self.renderSvg(node)
             parent.add(item)
@@ -2514,15 +2623,33 @@ class SvgRenderer:
         if ref not in self.definitions:
             logger.warning("Unable to find a clipping path with id %s", ref)
             return None
-
-        # The clipping path depends only on the <clipPath>, not on the element that
-        # refers to it, so it is built once per id. Rebuilding it for every
-        # reference made the cost grow with the number of references.
-        if ref not in self._clip_paths:
-            self._clip_paths[ref] = self._build_clippath(
-                ref, find_shapes_from_node, lambda: has_zero_area
+        if ref in self._clip_paths_building:
+            # A <clipPath> that refers to itself, directly or not, meets itself
+            # while it is built and has no clipping path of the clip-path attribute
+            return None
+        if self._clip_chain_depth >= MAX_CLIP_PATH_CHAIN:
+            logger.warning(
+                "Ignoring the clipping path with id %s: a chain of clip-path is "
+                "followed up to %d links",
+                ref,
+                MAX_CLIP_PATH_CHAIN,
             )
-        template = self._clip_paths[ref]
+            return None
+
+        # The clipping path depends only on the <clipPath> and on how many links of
+        # a chain come before it, not on the element that refers to it, so it is
+        # built once per id and depth. Rebuilding it for every reference made the
+        # cost grow with the number of references.
+        key = (ref, self._clip_chain_depth)
+        if key not in self._clip_paths:
+            self._clip_paths_building.add(ref)
+            try:
+                self._clip_paths[key] = self._build_clippath(
+                    ref, find_shapes_from_node, lambda: has_zero_area
+                )
+            finally:
+                self._clip_paths_building.discard(ref)
+        template = self._clip_paths[key]
         if template is None:
             return None
         return type(template)(copy_from=template)
@@ -2577,7 +2704,13 @@ class SvgRenderer:
             == "objectBoundingBox"
             else ClippingPath
         )
-        return clip_class(copy_from=combined_shape)
+        clip = clip_class(copy_from=combined_shape)
+        self._clip_chain_depth += 1
+        try:
+            clip.outer = self.get_clippath(self.definitions[ref])
+        finally:
+            self._clip_chain_depth -= 1
+        return clip
 
     def print_unused_attributes(self, node: NodeTracker) -> None:
         """Print any attributes that were not used during rendering.
@@ -2631,7 +2764,7 @@ class SvgRenderer:
             node: The NodeTracker object for the SVG node.
             group: The ReportLab Group to apply the attributes to.
         """
-        transform = node.getAttribute("transform")
+        transform = self.attrConverter.getTransform(node)
         x, y = self.shape_converter.convert_length_attrs(node, "x", "y")
         if x or y:
             transform += f" translate({x}, {y})"
@@ -2995,15 +3128,15 @@ class SvgRenderer:
         Returns:
             A ReportLab Group containing the rendered content.
         """
-        getAttr = node.getAttribute
-        id, transform = map(getAttr, ("id", "transform"))
+        transform = self.attrConverter.getTransform(node)
         gr = Group()
         for child in node.iter_children():
             self.renderNode(child, parent=gr)
         if clipping:
-            if isinstance(clipping, _BoundingBoxClippingPath) and gr.contents:
-                clipping = _clip_to_bounds(clipping, gr.getBounds())
-            gr.contents.insert(0, clipping)
+            if gr.contents:
+                gr.contents[0:0] = _clip_items(clipping, gr.getBounds)
+            else:
+                gr.contents.insert(0, clipping)
 
         if transform:
             self.shape_converter.applyTransformOnGroup(transform, gr)
@@ -3044,7 +3177,8 @@ class SvgRenderer:
             gr = Group()
             self.renderNode(child, parent=gr)
             if clipping is not None:
-                gr.add(clipping)
+                for clip in _clip_items(clipping):
+                    gr.add(clip)
             return gr
 
         return None
@@ -3134,7 +3268,8 @@ class SvgRenderer:
         self._use_stack.append(target)
         try:
             if clipping:
-                group.add(clipping)
+                for clip in _clip_items(clipping):
+                    group.add(clip)
             if needs_clone:
                 # Append a copy of the referenced node as the <use> child (if not
                 # already done)
@@ -3416,7 +3551,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         if name not in ("path", "polyline", "text"):
             # Only apply style where the convert method did not apply it.
             self.applyStyleOnShape(shape, node)
-        transform = node.getAttribute("transform")
+        transform = self.attrConverter.getTransform(node)
 
         if clipping:
             group = Group()
@@ -3429,7 +3564,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                 )
                 if width and height:
                     bounds = (x, y, x + width, y + height)
-            group.add(_clip_to_bounds(clipping, bounds))
+            for clip in _clip_items(clipping, lambda: bounds):
+                group.add(clip)
             group.add(shape)
             shape = group
 

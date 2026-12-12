@@ -708,6 +708,21 @@ class TestTransformAttrConverter:
         assert result == [("scale", 1.0)] * count
         assert elapsed < 30
 
+    @pytest.mark.parametrize("chunk", ["1", "1.", "1e1", "-1"])
+    def test_long_number_takes_linear_time(self, chunk):
+        """A long run of digits must not make the search for a unit backtrack."""
+        ac = svglib.Svg2RlgAttributeConverter()
+
+        def measure(count):
+            value = f"rotate({chunk * count})"
+            start = time.perf_counter()
+            ac.convertTransform(value)
+            return time.perf_counter() - start
+
+        small = max(measure(20_000), 0.005)
+        # eight times the input: about 8 times the time if linear, 64 if quadratic
+        assert measure(160_000) < small * 30
+
     @pytest.mark.parametrize("separator", ["&#9;", "&#13;", "&#10;"])
     def test_whitespace_character_reference(self, separator):
         template = (
@@ -1518,3 +1533,92 @@ def test_rect_radii_are_limited_after_the_missing_one_is_copied(radii, expected)
     )
     rect = drawing.contents[0].contents[0]
     assert rect_radii(rect) == expected
+
+
+class TestTransformOrigin:
+    """The transform of an element is applied around its transform-origin."""
+
+    @staticmethod
+    def bounds(attrs):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"'
+            ' viewBox="0 0 100 100"><rect x="10" y="20" width="40" height="10"'
+            f' fill="red" transform="rotate(40)" {attrs}/></svg>'
+        )
+        return drawing.getBounds()
+
+    @pytest.mark.parametrize(
+        ("origin", "x", "y"),
+        [
+            ("10 20", 10, 20),
+            ("10px 20px", 10, 20),
+            ("10,20", 10, 20),
+            ("10 20 5", 10, 20),
+            ("left top", 0, 0),
+            ("top left", 0, 0),
+            ("center", 50, 50),
+            ("right bottom", 100, 100),
+            ("bottom right", 100, 100),
+            ("50% 25%", 50, 25),
+            ("25%", 25, 50),
+            ("top", 50, 0),
+            ("bottom", 50, 100),
+            ("left", 0, 50),
+            ("-10 -20", -10, -20),
+            ("CENTER", 50, 50),
+        ],
+    )
+    def test_transform_origin(self, origin, x, y):
+        around = f'transform="rotate(40)" transform-origin="{origin}"'
+        explicit = f'transform="translate({x} {y}) rotate(40) translate({-x} {-y})"'
+        expected = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"'
+            ' viewBox="0 0 100 100"><rect x="10" y="20" width="40" height="10"'
+            f' fill="red" {explicit}/></svg>'
+        ).getBounds()
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"'
+            ' viewBox="0 0 100 100"><rect x="10" y="20" width="40" height="10"'
+            f' fill="red" {around}/></svg>'
+        )
+        assert drawing.getBounds() == pytest.approx(expected)
+
+    @pytest.mark.parametrize(
+        "attrs",
+        [
+            'transform-origin="foo"',
+            'transform-origin="1 2 3 4"',
+            'transform-origin="left right"',
+            'transform-origin="top bottom"',
+            'transform-origin="1 2px 3 4"',
+            'transform-origin=""',
+            'transform-origin="10 20" transform-box="fill-box"',
+            'transform-origin="10 20" transform-box="stroke-box"',
+        ],
+    )
+    def test_invalid_origin_or_other_box_is_ignored(self, attrs):
+        # the rect of bounds() has transform="rotate(40)" already
+        assert self.bounds(attrs) == pytest.approx(self.bounds(""))
+
+    def test_origin_changes_the_result(self):
+        assert self.bounds('transform-origin="50 50"') != pytest.approx(self.bounds(""))
+
+    def test_transform_origin_of_a_group_and_of_use(self):
+        shape = '<rect x="10" y="20" width="40" height="10" fill="red"/>'
+        explicit = (
+            f'<g transform="translate(50 50) rotate(40) translate(-50 -50)">{shape}</g>'
+        )
+        around = f'<g transform="rotate(40)" transform-origin="50 50">{shape}</g>'
+        used = (
+            f'<defs><g id="s">{shape}</g></defs>'
+            '<use href="#s" transform="rotate(40)" transform-origin="50 50"/>'
+        )
+
+        def drawing(body):
+            return drawing_from_svg(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"'
+                f' viewBox="0 0 100 100">{body}</svg>'
+            ).getBounds()
+
+        assert drawing(around) == pytest.approx(drawing(explicit))
+        assert drawing(used) == pytest.approx(drawing(explicit))
