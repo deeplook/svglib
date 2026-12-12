@@ -253,6 +253,9 @@
   lengths and `deg`, `grad`, `rad` and `turn` for angles. A `style="transform:
   rotate(45deg)"` or `translate(30px, 40px)` could not be parsed, so the element
   was drawn without its transform (#637).
+- `currentColor` now reads the `color` property of the element itself, as in browsers.
+  Only the ancestors were read, so `<rect color="blue" fill="currentColor"/>` was
+  painted black or with the color of its group (#639).
 
 ## 2.5.0 (2026-11-27)
 

@@ -708,6 +708,26 @@ class TestTransformAttrConverter:
         assert result == [("scale", 1.0)] * count
         assert elapsed < 30
 
+    @pytest.mark.parametrize(
+        "attributes",
+        [
+            'color="blue" fill="currentColor"',
+            'style="color: blue; fill: currentColor"',
+            'color="currentColor" fill="currentColor"',
+            'color="inherit" fill="currentColor"',
+        ],
+    )
+    def test_current_color_of_the_element_itself(self, attributes):
+        """The color property of the element wins over the one of its group."""
+        own = "blue" in attributes
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">'
+            f'<g color="{"red" if own else "blue"}">'
+            f'<rect width="10" height="10" {attributes}/></g></svg>'
+        )
+        rect = drawing.contents[0].contents[0].contents[0]
+        assert rect.fillColor == colors.blue
+
     @pytest.mark.parametrize("chunk", ["1", "1.", "1e1", "-1"])
     def test_long_number_takes_linear_time(self, chunk):
         """A long run of digits must not make the search for a unit backtrack."""

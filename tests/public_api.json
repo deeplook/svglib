@@ -583,6 +583,9 @@
   "_convert_transform_unit": {
    "what": "callable(POSITIONAL_OR_KEYWORD:match)"
   },
+  "_current_color": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node)"
+  },
   "_default_language": {
    "what": "callable()"
   },
