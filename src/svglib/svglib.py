@@ -984,6 +984,71 @@ class Svg2RlgAttributeConverter(AttributeConverter):
                     names.append(word)
         return names
 
+    _ORIGIN_KEYWORDS = {
+        "left": "0%",
+        "top": "0%",
+        "center": "50%",
+        "right": "100%",
+        "bottom": "100%",
+    }
+
+    def getTransform(self, node: Any) -> str:
+        """Return the transform of a node, with its transform-origin applied.
+
+        The transform is applied around the origin, as in browsers: the element is
+        moved so that the origin is the center of the transform. The origin is in
+        the user space of the element, which is the default transform-box of an SVG
+        element; with another transform-box the origin is ignored.
+
+        Args:
+            node: The NodeTracker object for the SVG node.
+
+        Returns:
+            The transform string of the node, which is empty if it has none.
+        """
+        transform: str = node.getAttribute("transform")
+        origin = node.getAttribute("transform-origin")
+        if not transform or not origin:
+            return transform
+        if node.getAttribute("transform-box").strip() not in ("", "view-box"):
+            return transform
+        position = self._parse_transform_origin(origin)
+        if position is None or position == (0, 0):
+            return transform
+        x, y = position
+        return f"translate({x} {y}) {transform} translate({-x} {-y})"
+
+    def _parse_transform_origin(self, origin: str) -> Optional[tuple[float, float]]:
+        """Return the x and y of a transform-origin in user units, or None if invalid.
+
+        The keywords and the percentages are of the main box. A third value, the
+        z offset, has no effect on a 2D transform and is ignored.
+        """
+        words = origin.lower().replace(",", " ").split()
+        if not 1 <= len(words) <= 3:
+            return None
+        words = words[:2]
+        if len(words) == 1:
+            # one value is the horizontal one, unless it is top or bottom
+            words = [words[0], "center"]
+            if words[0] in ("top", "bottom"):
+                words.reverse()
+        if words[0] in ("top", "bottom") or words[1] in ("left", "right"):
+            words.reverse()
+        if words[0] in ("top", "bottom") or words[1] in ("left", "right"):
+            return None
+        values = []
+        for word, name in zip(words, ("x", "y")):
+            word = self._ORIGIN_KEYWORDS.get(word, word)
+            try:
+                value = self.convertLength(word, attr_name=name)
+            except ValueError:
+                return None
+            if isinstance(value, list) or not math.isfinite(value):
+                return None
+            values.append(value)
+        return values[0], values[1]
+
     def convertLength(
         self,
         svgAttr: str,
@@ -2611,7 +2676,7 @@ class SvgRenderer:
             node: The NodeTracker object for the SVG node.
             group: The ReportLab Group to apply the attributes to.
         """
-        transform = node.getAttribute("transform")
+        transform = self.attrConverter.getTransform(node)
         x, y = self.shape_converter.convert_length_attrs(node, "x", "y")
         if x or y:
             transform += f" translate({x}, {y})"
@@ -2975,8 +3040,7 @@ class SvgRenderer:
         Returns:
             A ReportLab Group containing the rendered content.
         """
-        getAttr = node.getAttribute
-        id, transform = map(getAttr, ("id", "transform"))
+        transform = self.attrConverter.getTransform(node)
         gr = Group()
         for child in node.iter_children():
             self.renderNode(child, parent=gr)
@@ -3396,7 +3460,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         if name not in ("path", "polyline", "text"):
             # Only apply style where the convert method did not apply it.
             self.applyStyleOnShape(shape, node)
-        transform = node.getAttribute("transform")
+        transform = self.attrConverter.getTransform(node)
 
         if clipping:
             group = Group()

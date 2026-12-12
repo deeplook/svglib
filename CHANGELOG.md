@@ -236,6 +236,13 @@
   `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
   The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
   drawn as large as the whole page (#635).
+- The `transform-origin` of an element is now applied, as an attribute and in `style`,
+  as in browsers: its `transform` is made around that point. It was ignored, so a
+  `transform="rotate(45)" transform-origin="50 50"` turned the element around the
+  origin of the user space. The origin is in the user space of the element, with
+  lengths, percentages of the viewport and the keywords `left`, `center`, `right`,
+  `top` and `bottom`. An invalid origin, or a `transform-box` other than `view-box`,
+  leaves the transform as it was (#638).
 
 ## 2.5.0 (2026-11-27)
 
