@@ -696,6 +696,23 @@ class TestTransformAttrConverter:
         assert result == [("scale", 1.0)] * count
         assert elapsed < 30
 
+    @pytest.mark.parametrize("value", ["-3", "-3px", "-50%", "-1em"])
+    def test_negative_font_size_is_ignored(self, value):
+        """A negative font-size is invalid, so the size is inherited."""
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+            f'<g font-size="20"><text y="30" font-size="{value}">ab</text></g></svg>'
+        )
+        string = drawing.contents[0].contents[0].contents[0].contents[0]
+        assert string.fontSize == 20
+
+    def test_negative_root_font_size_is_ignored(self):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" '
+            'font-size="-20"><text y="30" font-size="2rem">ab</text></svg>'
+        )
+        assert drawing.contents[0].contents[0].contents[0].fontSize == 32
+
     @pytest.mark.parametrize("separator", ["&#9;", "&#13;", "&#10;"])
     def test_whitespace_character_reference(self, separator):
         template = (
