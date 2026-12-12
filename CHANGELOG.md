@@ -236,6 +236,10 @@
   `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
   The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
   drawn as large as the whole page (#635).
+- The units of the CSS `transform` property are now read, as in browsers: `px` for
+  lengths and `deg`, `grad`, `rad` and `turn` for angles. A `style="transform:
+  rotate(45deg)"` or `translate(30px, 40px)` could not be parsed, so the element
+  was drawn without its transform (#637).
 
 ## 2.5.0 (2026-11-27)
 

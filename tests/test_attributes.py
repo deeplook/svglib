@@ -674,11 +674,23 @@ class TestTransformAttrConverter:
             ("scale(2", []),
             ("scale(2))", []),
             ("", []),
+            # the units of the CSS transform property
+            ("translate(10px, 20px)", [("translate", (10.0, 20.0))]),
+            ("translate(10px 20)", [("translate", (10.0, 20.0))]),
+            ("rotate(45deg)", [("rotate", 45.0)]),
+            ("rotate(0.5turn)", [("rotate", 180.0)]),
+            ("rotate(100grad)", [("rotate", 90.0)]),
+            ("skewX(-20deg) skewY(1e1deg)", [("skewX", -20.0), ("skewY", 10.0)]),
         ],
     )
     def test_transform_operations(self, value, expected):
         ac = svglib.Svg2RlgAttributeConverter()
         assert ac.convertTransform(value) == expected
+
+    def test_transform_with_a_radian_unit(self):
+        ac = svglib.Svg2RlgAttributeConverter()
+        ((op, angle),) = ac.convertTransform("rotate(3.141592653589793rad)")
+        assert (op, angle) == ("rotate", pytest.approx(180))
 
     def test_long_transform_takes_linear_time(self):
         """A long transform attribute must not take time quadratic in its length.

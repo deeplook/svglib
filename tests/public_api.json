@@ -514,6 +514,12 @@
   "_RGB_HSL_RE": {
    "what": "external"
   },
+  "_TRANSFORM_UNITS": {
+   "what": "external"
+  },
+  "_TRANSFORM_UNIT_RE": {
+   "what": "external"
+  },
   "_URL_FALLBACK_RE": {
    "what": "external"
   },
@@ -557,6 +563,9 @@
   },
   "_convert_palette_to_rgba": {
    "what": "callable(POSITIONAL_OR_KEYWORD:image)"
+  },
+  "_convert_transform_unit": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:match)"
   },
   "_default_language": {
    "what": "callable()"
