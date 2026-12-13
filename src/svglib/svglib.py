@@ -2981,8 +2981,14 @@ class SvgRenderer:
             # A viewBox that is not four numbers is invalid and ignored per the
             # SVG spec; fall through to the width/height fallback below.
         if default_box:
+            # A nested <svg> without width or height is as large as its parent
+            # viewport. The root has no parent viewport.
+            parent = self.attrConverter.main_box
             width, height = self.shape_converter.convert_length_attrs(
-                svg_node, "width", "height"
+                svg_node,
+                "width",
+                "height",
+                defaults=(parent.width, parent.height) if parent else (0.0, 0.0),
             )
             return Box(0, 0, width, height)
         return Box(0, 0, 0, 0)  # fallback
