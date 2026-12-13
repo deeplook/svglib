@@ -405,6 +405,7 @@
     "_clips_overflow",
     "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
+    "_is_hidden_in_clip_path",
     "_is_shape_in_error",
     "_overflows",
     "_percents_of_viewport",

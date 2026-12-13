@@ -264,6 +264,9 @@
 - Spaces on both sides of a `<tspan>` boundary, as in `a <tspan> b</tspan>`, are
   drawn as one space, as in browsers, and a space before the first character of a
   `<text>` is dropped when it is inside a `<tspan>` (#642).
+- A child of a `<clipPath>` with `display="none"` or `visibility="hidden"` no longer
+  adds to the clipping path, as in browsers. It clipped like a visible one, so the
+  element showed where it should not (#644).
 
 ## 2.5.0 (2026-11-27)
 
