@@ -469,6 +469,7 @@ def test_numeric_and_relative_font_weight(weight: str, font: str) -> None:
             f'<text y="20" font-weight="{weight}">Hi</text></svg>'
         )
     )
+    assert drawing is not None
     assert drawing.contents[0].contents[0].contents[0].fontName == font
 
 
