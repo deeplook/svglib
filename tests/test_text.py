@@ -331,6 +331,17 @@ class TestHiddenText:
         hidden = self.strings(f"AA<tspan {hide}>MM<tspan>M</tspan></tspan>BB")
         assert hidden == [shown[0], shown[-1]]
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            "a <tspan> b </tspan> c",
+            "a<tspan> </tspan> <tspan> b </tspan><tspan> c</tspan>",
+            "\n  <tspan> a </tspan>\n  <tspan> b </tspan>\n  c",
+        ],
+    )
+    def test_space_collapses_across_tspans(self, content):
+        assert "".join(text for text, _ in self.strings(content)) == "a b c"
+
     def test_visible_tspan_in_a_hidden_one(self):
         content = (
             'AA<tspan visibility="hidden">MM'

@@ -3816,6 +3816,8 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         x, y = self.convert_length_attrs(  # type: ignore
             node, "x", "y", em_base=fs, lists=True
         )
+        # Spaces at the start of the text are dropped, like a space after a space
+        after_space = True
         for subnode, text, is_tail in iter_text_node(node, preserve_space):
             # Text with display="none" is not drawn and takes no space
             if self._is_text_not_displayed(subnode, node):
@@ -3823,9 +3825,17 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             if not is_tail and node_name(subnode) == "textPath":
                 gr.add(self.convertTextPath(subnode, node, preserve_space))
             if _is_inside_text_path(subnode, node):
+                after_space = False
                 continue
             if not text:
                 continue
+            if not preserve_space:
+                # White space collapses across the elements of the text too
+                if after_space and text.startswith(" "):
+                    text = text[1:]
+                    if not text:
+                        continue
+                after_space = text.endswith(" ")
             has_x, has_y = False, False
             dx: Union[float, list[float]] = 0
             dy: Union[float, list[float]] = 0

@@ -261,6 +261,9 @@
 - A numeric `font-weight` of `600` or more, such as `font-weight="700"`, and
   `bolder` are drawn with the bold face, as in browsers. They were drawn with the
   regular one. A font registered for the numeric weight itself is still used (#641).
+- Spaces on both sides of a `<tspan>` boundary, as in `a <tspan> b</tspan>`, are
+  drawn as one space, as in browsers, and a space before the first character of a
+  `<text>` is dropped when it is inside a `<tspan>` (#642).
 
 ## 2.5.0 (2026-11-27)
 
