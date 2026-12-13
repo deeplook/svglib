@@ -1274,12 +1274,14 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             parent_size = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
         if not value or value == "inherit":
             return parent_size
+        size: Union[float, list[float]]
         try:
             if value.endswith("%"):
-                return _parse_number(value[:-1]) / 100 * parent_size
-            size = self.convertLength(value, em_base=parent_size)
-            if isinstance(size, list):
-                # Several numbers in a font-size are invalid, as for other lengths
+                size = _parse_number(value[:-1]) / 100 * parent_size
+            else:
+                size = self.convertLength(value, em_base=parent_size)
+            if isinstance(size, list) or cast(float, size) < 0:
+                # Several numbers or a negative size are invalid in a font-size
                 raise ValueError(value)
             return cast(float, size)
         except ValueError:
@@ -1469,10 +1471,21 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         # split the fontAttr in actual font family names
         font_names = self.split_font_family_list(fontAttr)
 
+        # As browsers do for a font that has a regular and a bold face only
+        weight = weightAttr.strip().lower()
+        if weight in ("bolder", "600", "700", "800", "900"):
+            face = "bold"
+        elif weight in ("lighter", "100", "200", "300", "400", "500"):
+            face = "normal"
+        else:
+            face = weightAttr
+
         non_exact_matches = []
         for font_name in font_names:
+            # A font registered for the weight itself comes first
+            registered = self._font_map._is_registered(font_name, weightAttr, styleAttr)
             font_name, exact = self._font_map.find_font(
-                font_name, weightAttr, styleAttr
+                font_name, weightAttr if registered else face, styleAttr
             )
             if exact:
                 return font_name
@@ -1941,6 +1954,9 @@ class SvgRenderer:
                 logger.warning("Ignoring invalid font-size %r", fs_str)
                 return
             if isinstance(fs_px, list):
+                logger.warning("Ignoring invalid font-size %r", fs_str)
+                return
+            if fs_px < 0:
                 logger.warning("Ignoring invalid font-size %r", fs_str)
                 return
             if fs_px:
