@@ -267,6 +267,9 @@
 - A nested `<svg>` without `width` or `height` is now as large as its parent viewport,
   as in browsers. The missing size was 0, so a percentage in it was 0 as well, and a
   `<rect width="100%" height="100%">` in such a `<svg>` was not drawn (#643).
+- A child of a `<clipPath>` with `display="none"` or `visibility="hidden"` no longer
+  adds to the clipping path, as in browsers. It clipped like a visible one, so the
+  element showed where it should not (#644).
 
 ## 2.5.0 (2026-11-27)
 
