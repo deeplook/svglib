@@ -630,6 +630,44 @@ class TestViewBox:
         x0, y0, x1, y1 = drawing.contents[0].getBounds()
         assert (x1 - x0, y1 - y0) == pytest.approx((size[0] * 0.75, size[1] * 0.75))
 
+    @pytest.mark.parametrize(
+        "content",
+        [
+            '<svg width="50" height="50" viewBox="0 0 0 10">{rect}</svg>',
+            '<svg width="50" height="50" viewBox="0 0 10 0">{rect}</svg>',
+            '<symbol id="s" viewBox="0 0 0 10">{rect}</symbol>'
+            '<use href="#s" width="50" height="50"/>',
+        ],
+    )
+    def test_view_box_without_area_is_not_rendered(self, content):
+        """The content of a viewBox with no width or height was drawn."""
+        content = content.format(rect='<rect width="20" height="20"/>')
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                {content}<circle cx="80" cy="80" r="10"/>
+            </svg>
+        """
+        )
+        # only the circle is left
+        bounds = drawing.contents[0].getBounds()
+        assert bounds == pytest.approx((52.5, 7.5, 67.5, 22.5))
+
+    def test_view_box_with_negative_size_is_ignored(self):
+        """A negative size made the viewBox mirror its content away."""
+        drawing = drawing_from_svg(
+            """
+            <?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                <svg width="50" height="50" viewBox="0 0 -10 10">
+                    <rect width="20" height="20"/>
+                </svg>
+            </svg>
+        """
+        )
+        assert drawing.contents[0].getBounds() == pytest.approx((0, 60, 15, 75))
+
 
 def test_malformed_viewbox_is_ignored():
     # A viewBox that is not four numbers used to raise TypeError from
