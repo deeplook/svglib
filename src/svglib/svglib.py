@@ -1237,6 +1237,7 @@ class Svg2RlgAttributeConverter(AttributeConverter):
             parent_size = DEFAULT_FONT_SIZE / PX_TO_PT  # 16 px default
         if not value or value == "inherit":
             return parent_size
+        size: Union[float, list[float]]
         try:
             if value.endswith("%"):
                 size = _parse_number(value[:-1]) / 100 * parent_size
