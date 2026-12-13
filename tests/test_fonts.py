@@ -7,6 +7,7 @@ inside the test directory:
     $ uv run pytest -v -s test_fonts.py
 """
 
+import io
 import subprocess
 from typing import Any, Optional
 
@@ -24,6 +25,7 @@ from svglib.svglib import (
     SvgRenderer,
     find_font,
     register_font,
+    svg2rlg,
 )
 from tests.utils import drawing_from_svg
 
@@ -445,3 +447,33 @@ def test_font_family_quoted_name_containing_comma() -> None:
     # depends on the fonts registered in the environment, so only assert that
     # a name comes back instead of the ValueError this used to raise.
     assert converter.convertFontFamily('"Foo, Bar", Arial')
+
+
+@pytest.mark.parametrize(
+    "weight, font",
+    [
+        ("100", "Helvetica"),
+        ("400", "Helvetica"),
+        ("500", "Helvetica"),
+        ("lighter", "Helvetica"),
+        ("600", "Helvetica-Bold"),
+        ("700", "Helvetica-Bold"),
+        ("900", "Helvetica-Bold"),
+        ("bolder", "Helvetica-Bold"),
+    ],
+)
+def test_numeric_and_relative_font_weight(weight: str, font: str) -> None:
+    drawing = svg2rlg(
+        io.StringIO(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="99" height="99">'
+            f'<text y="20" font-weight="{weight}">Hi</text></svg>'
+        )
+    )
+    assert drawing.contents[0].contents[0].contents[0].fontName == font
+
+
+def test_font_registered_for_a_numeric_weight_is_used() -> None:
+    font_map = FontMap()
+    font_map.register_font("Heavy Face", weight="900", rlgFontName="Times-Bold")
+    converter = Svg2RlgAttributeConverter(font_map=font_map)
+    assert converter.convertFontFamily("Heavy Face", "900") == "Times-Bold"

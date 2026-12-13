@@ -1469,10 +1469,21 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         # split the fontAttr in actual font family names
         font_names = self.split_font_family_list(fontAttr)
 
+        # As browsers do for a font that has a regular and a bold face only
+        weight = weightAttr.strip().lower()
+        if weight in ("bolder", "600", "700", "800", "900"):
+            face = "bold"
+        elif weight in ("lighter", "100", "200", "300", "400", "500"):
+            face = "normal"
+        else:
+            face = weightAttr
+
         non_exact_matches = []
         for font_name in font_names:
+            # A font registered for the weight itself comes first
+            registered = self._font_map._is_registered(font_name, weightAttr, styleAttr)
             font_name, exact = self._font_map.find_font(
-                font_name, weightAttr, styleAttr
+                font_name, weightAttr if registered else face, styleAttr
             )
             if exact:
                 return font_name
