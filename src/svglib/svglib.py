@@ -677,6 +677,42 @@ class CSSMatcher(cssselect2.Matcher):
 # Attribute converters (from SVG to RLG)
 
 
+def _current_color(ac: "Svg2RlgAttributeConverter", node: Any) -> str:
+    """Return the color that currentColor stands for on a node.
+
+    It is the color property of the node or of its closest ancestor that sets one.
+    A color of currentColor or inherit is the one of the parent.
+    """
+    while node is not None:
+        value = _without_important(ac.findAttr(node, "color"))
+        if value.lower() not in ("", "currentcolor", "inherit"):
+            return value
+        node = node.parent
+    return "black"
+
+
+# The units of the CSS transform property, as in style="transform: rotate(45deg)",
+# and the factor that gives the user units for lengths and degrees for angles.
+_TRANSFORM_UNITS = {
+    "px": 1.0,
+    "deg": 1.0,
+    "grad": 0.9,
+    "rad": 180 / math.pi,
+    "turn": 360.0,
+}
+# A match starts only at the start of a number, and there is one way to split its
+# digits, so a long run of digits is read in linear time.
+_TRANSFORM_UNIT_RE = re.compile(
+    r"(?<![\d.])([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+    r"(px|deg|grad|rad|turn)\b"
+)
+
+
+def _convert_transform_unit(match: re.Match[str]) -> str:
+    """Return a number with a unit, in user units for a length and in degrees."""
+    return repr(float(match.group(1)) * _TRANSFORM_UNITS[match.group(2)])
+
+
 class AttributeConverter:
     """An abstract class for converting SVG attributes to ReportLab properties."""
 
@@ -916,6 +952,7 @@ class AttributeConverter:
         for i in range(0, len(brackets) - 1, 2):
             bi, bj = brackets[i], brackets[i + 1]
             subline = line[bi + 1 : bj]
+            subline = _TRANSFORM_UNIT_RE.sub(_convert_transform_unit, subline)
             subline = subline.strip()
             subline = separate_numbers(subline.replace(",", " "))
             subline = re.sub(r"[ \t\r\n]+", ",", subline)
@@ -4401,9 +4438,7 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     ):
                         # the color property may be !important too; without one it is
                         # black, the default of browsers, for stroke as for fill
-                        svgAttrValue = _without_important(
-                            ac.findAttr(node.parent, "color") or "black"
-                        )
+                        svgAttrValue = _current_color(ac, node)
                     if svgAttrName in ("fill", "stroke"):
                         svgAttrValue = _valid_paint(
                             ac, node, svgAttrName, svgAttrValue, defaults[index]
