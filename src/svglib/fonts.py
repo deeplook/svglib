@@ -424,6 +424,11 @@ class FontMap:
         # If we reach here, no registration was possible
         return NOT_FOUND
 
+    def _is_registered(self, font_name: str, weight: str, style: str) -> bool:
+        """Tell whether a font is registered for exactly this weight and style."""
+        font_name = self._family_index.get(font_name.lower(), font_name)
+        return FontMap.build_internal_name(font_name, weight, style) in self._map
+
     def find_font(
         self, font_name: str, weight: str = "normal", style: str = "normal"
     ) -> tuple[str, bool]:

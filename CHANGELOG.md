@@ -258,6 +258,9 @@
 - `currentColor` now reads the `color` property of the element itself, as in browsers.
   Only the ancestors were read, so `<rect color="blue" fill="currentColor"/>` was
   painted black or with the color of its group (#639).
+- A numeric `font-weight` of `600` or more, such as `font-weight="700"`, and
+  `bolder` are drawn with the bold face, as in browsers. They were drawn with the
+  regular one. A font registered for the numeric weight itself is still used (#641).
 
 ## 2.5.0 (2026-11-27)
 

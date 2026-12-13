@@ -49,6 +49,7 @@
     "object"
    ],
    "members": [
+    "_is_registered",
     "build_internal_name",
     "find_font",
     "guess_font_filename",
