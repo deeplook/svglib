@@ -28,6 +28,9 @@
 
 ### Fixed
 
+- Spaces on both sides of a `<tspan>` boundary, as in `a <tspan> b</tspan>`, are
+  drawn as one space, as in browsers, and a space before the first character of a
+  `<text>` is dropped when it is inside a `<tspan>`.
 - A gradient that refers with `href` to one that refers to another now takes the
   stops and the attributes of the whole chain, as in browsers. The chain was followed
   one step only, so such a gradient had no stops and was not painted (#578).
