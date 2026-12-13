@@ -264,6 +264,8 @@
 - Spaces on both sides of a `<tspan>` boundary, as in `a <tspan> b</tspan>`, are
   drawn as one space, as in browsers, and a space before the first character of a
   `<text>` is dropped when it is inside a `<tspan>` (#642).
+- The `transform` of a `<clipPath>` is now applied to its shapes, as in browsers. It
+  was ignored, so the element was clipped at the wrong place or size (#645).
 
 ## 2.5.0 (2026-11-27)
 

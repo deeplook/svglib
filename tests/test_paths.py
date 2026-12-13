@@ -640,6 +640,34 @@ class TestPaths:
         assert isinstance(clipping, ClippingPath)
         assert clipping.getBounds() == pytest.approx(bounds)
 
+    @pytest.mark.parametrize(
+        ("units", "transform", "size", "bounds"),
+        [
+            ("userSpaceOnUse", "translate(30 20)", 30, (30, 20, 60, 50)),
+            ("userSpaceOnUse", "scale(2)", 30, (0, 0, 60, 60)),
+            # the transform is in user units, after the bounding box is applied
+            ("objectBoundingBox", "translate(10)", 0.5, (20, 10, 60, 40)),
+        ],
+    )
+    def test_clipping_path_transform_attribute(self, units, transform, size, bounds):
+        """The transform of a <clipPath> was ignored."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <clipPath id="clip" clipPathUnits="{units}" transform="{transform}">
+                    <rect width="{size}" height="{size}"/>
+                </clipPath>
+                <rect x="10" y="10" width="80" height="60" clip-path="url(#clip)"/>
+                <rect x="10" y="10" width="80" height="60" clip-path="url(#clip)"/>
+            </svg>
+        """
+        )
+        first, second = self.find_all_clippings(drawing)
+        assert first.getBounds() == pytest.approx(bounds)
+        assert second.getBounds() == pytest.approx(bounds)
+
     def test_clipping_path_in_bounding_box_units_without_area(self):
         """An element without width or height has no bounding box: it is not drawn."""
         drawing = drawing_from_svg(
