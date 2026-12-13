@@ -264,6 +264,9 @@
 - Spaces on both sides of a `<tspan>` boundary, as in `a <tspan> b</tspan>`, are
   drawn as one space, as in browsers, and a space before the first character of a
   `<text>` is dropped when it is inside a `<tspan>` (#642).
+- A nested `<svg>` without `width` or `height` is now as large as its parent viewport,
+  as in browsers. The missing size was 0, so a percentage in it was 0 as well, and a
+  `<rect width="100%" height="100%">` in such a `<svg>` was not drawn (#643).
 - The `transform` of a `<clipPath>` is now applied to its shapes, as in browsers. It
   was ignored, so the element was clipped at the wrong place or size (#645).
 

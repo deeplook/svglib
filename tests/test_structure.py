@@ -609,6 +609,27 @@ class TestViewBox:
             # the viewport, in the units of the parent
             assert clipping.getBounds() == pytest.approx((20, 10, 120, 60))
 
+    @pytest.mark.parametrize(
+        "attributes, size",
+        [
+            ("", (200, 100)),
+            ('width="50"', (50, 100)),
+            ('height="50"', (200, 50)),
+        ],
+    )
+    def test_nested_svg_without_size_fills_parent_viewport(self, attributes, size):
+        """The percentages in a nested <svg> without width or height were 0."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+                <svg {attributes}><rect width="100%" height="100%"/></svg>
+            </svg>
+        """
+        )
+        x0, y0, x1, y1 = drawing.contents[0].getBounds()
+        assert (x1 - x0, y1 - y0) == pytest.approx((size[0] * 0.75, size[1] * 0.75))
+
 
 def test_malformed_viewbox_is_ignored():
     # A viewBox that is not four numbers used to raise TypeError from
