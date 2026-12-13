@@ -406,6 +406,7 @@
     "_empty_non_invertible_groups",
     "_fit_symbol_to_viewport",
     "_has_empty_view_box",
+    "_is_hidden_in_clip_path",
     "_is_shape_in_error",
     "_overflows",
     "_parse_view_box",

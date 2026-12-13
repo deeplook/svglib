@@ -2546,6 +2546,13 @@ class SvgRenderer:
             return self.shape_converter.convertShape(name, node) is None
         return False
 
+    def _is_hidden_in_clip_path(self, node: NodeTracker) -> bool:
+        """Tell whether a child of a <clipPath> is hidden, so it adds nothing."""
+        if self.get_display(node) == "none":
+            return True
+        visibility = self.attrConverter.findAttr(node, "visibility")
+        return visibility.strip() in ("hidden", "collapse")
+
     def get_clippath(self, node: NodeTracker) -> Optional[Any]:
         """Get the clipping path object referenced by a node's 'clip-path' attribute.
 
@@ -2592,6 +2599,8 @@ class SvgRenderer:
             """Find the shapes from the node."""
             nonlocal has_zero_area
             for child in node.iter_children():
+                if self._is_hidden_in_clip_path(child):
+                    continue
                 # Normally the fill-rule is used for the reportlab fillMode,
                 # but clip-rule is used instead when clipping.
                 clip_rule_value = self.attrConverter.findAttr(child, "clip-rule")
@@ -2704,12 +2713,12 @@ class SvgRenderer:
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
             if has_zero_area() or all(
-                self._is_shape_in_error(child)
+                self._is_shape_in_error(child) or self._is_hidden_in_clip_path(child)
                 for child in self.definitions[ref].iter_children()
             ):
                 # A <clipPath> without any shape or area (empty, lines only, or
-                # only shapes in error) clips everything away. ReportLab ignores a
-                # clipping path without points, so use one without area.
+                # only shapes hidden or in error) clips everything away. ReportLab
+                # ignores a clipping path without points, so use one without area.
                 nothing = ClippingPath()
                 nothing.moveTo(0, 0)
                 nothing.closePath()
