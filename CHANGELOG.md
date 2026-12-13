@@ -270,6 +270,9 @@
 - A child of a `<clipPath>` with `display="none"` or `visibility="hidden"` no longer
   adds to the clipping path, as in browsers. It clipped like a visible one, so the
   element showed where it should not (#644).
+- A `viewBox` with a width or height of 0 now disables the rendering of its content,
+  as in browsers, where it was drawn without the `viewBox`. A `viewBox` with a
+  negative width or height is now ignored (#646).
 
 ## 2.5.0 (2026-11-27)
 

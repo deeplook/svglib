@@ -2958,6 +2958,30 @@ class SvgRenderer:
         """Handle the <desc> element (currently a no-op)."""
         pass
 
+    def _parse_view_box(self, node: NodeTracker) -> Optional[Box]:
+        """Return the viewBox of a node, or None if it has no valid one."""
+        # viewBox defines a unitless user-coordinate space (SVG spec §8.1).
+        # Parse as raw floats — never apply unit conversion here.
+        try:
+            values = [
+                _parse_number(v)
+                for v in node.getAttribute("viewBox").replace(",", " ").split()
+            ]
+        except ValueError:
+            return None
+        # Anything but four numbers, or a negative size, is invalid and ignored
+        if len(values) != 4 or values[2] < 0 or values[3] < 0:
+            return None
+        return Box(*values)
+
+    def _has_empty_view_box(self, node: NodeTracker) -> bool:
+        """Tell whether the viewBox of a node has no width or height.
+
+        Such a viewBox disables the rendering of the content.
+        """
+        view_box = self._parse_view_box(node)
+        return view_box is not None and not (view_box.width and view_box.height)
+
     def get_box(self, svg_node: NodeTracker, default_box: bool = False) -> Box:
         """Get the viewBox or dimensions of an SVG node.
 
@@ -2968,18 +2992,10 @@ class SvgRenderer:
         Returns:
             A Box tuple representing the dimensions.
         """
-        view_box = svg_node.getAttribute("viewBox")
+        view_box = self._parse_view_box(svg_node)
         if view_box:
-            # viewBox defines a unitless user-coordinate space (SVG spec §8.1).
-            # Parse as raw floats — never apply unit conversion here.
-            try:
-                values = [_parse_number(v) for v in view_box.replace(",", " ").split()]
-            except ValueError:
-                values = []
-            if len(values) == 4:
-                return Box(*values)
-            # A viewBox that is not four numbers is invalid and ignored per the
-            # SVG spec; fall through to the width/height fallback below.
+            return view_box
+        # Without a valid viewBox, fall back to the width and height
         if default_box:
             # A nested <svg> without width or height is as large as its parent
             # viewport. The root has no parent viewport.
@@ -3031,6 +3047,9 @@ class SvgRenderer:
         group = Group()
         for child in node.iter_children():
             self.renderNode(child, group)
+        if self._has_empty_view_box(node):
+            # The children are still read, as others may refer to them
+            group.contents = []
         self.shape_converter.preserve_space = _saved_preserve_space
         self.attrConverter.set_box(_saved_box)
 
@@ -3369,8 +3388,11 @@ class SvgRenderer:
         the <use>. The viewBox is scaled to it as preserveAspectRatio says, as for an
         <svg>.
         """
+        if self._has_empty_view_box(symbol):
+            group.contents = []
+            return
         view_box = self.get_box(symbol)
-        if not (view_box.width > 0 and view_box.height > 0):
+        if not (view_box.width and view_box.height):
             return
         width, height = self.shape_converter.convert_length_attrs(
             use, "width", "height", defaults=(None,) * 2
