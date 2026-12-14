@@ -469,7 +469,9 @@
    "bases": [
     "ClippingPath"
    ],
-   "members": [],
+   "members": [
+    "_matrix"
+   ],
    "what": "class(VAR_POSITIONAL:args, VAR_KEYWORD:kwargs)"
   },
   "_CLOSEPATH": {
@@ -658,6 +660,9 @@
   },
   "_stroke_under_fill": {
    "what": "callable(POSITIONAL_OR_KEYWORD:item)"
+  },
+  "_transform_points": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:points, POSITIONAL_OR_KEYWORD:matrix)"
   },
   "_valid_paint": {
    "what": "callable(POSITIONAL_OR_KEYWORD:ac, POSITIONAL_OR_KEYWORD:node, POSITIONAL_OR_KEYWORD:name, POSITIONAL_OR_KEYWORD:value, POSITIONAL_OR_KEYWORD:default)"
