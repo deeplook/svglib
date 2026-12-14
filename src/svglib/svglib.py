@@ -2560,6 +2560,13 @@ class SvgRenderer:
             return self.shape_converter.convertShape(name, node) is None
         return False
 
+    def _is_hidden_in_clip_path(self, node: NodeTracker) -> bool:
+        """Tell whether a child of a <clipPath> is hidden, so it adds nothing."""
+        if self.get_display(node) == "none":
+            return True
+        visibility = self.attrConverter.findAttr(node, "visibility")
+        return visibility.strip() in ("hidden", "collapse")
+
     def get_clippath(self, node: NodeTracker) -> Optional[Any]:
         """Get the clipping path object referenced by a node's 'clip-path' attribute.
 
@@ -2606,6 +2613,8 @@ class SvgRenderer:
             """Find the shapes from the node."""
             nonlocal has_zero_area
             for child in node.iter_children():
+                if self._is_hidden_in_clip_path(child):
+                    continue
                 # Normally the fill-rule is used for the reportlab fillMode,
                 # but clip-rule is used instead when clipping.
                 clip_rule_value = self.attrConverter.findAttr(child, "clip-rule")
@@ -2718,12 +2727,12 @@ class SvgRenderer:
         find_shapes_from_node(self.definitions[ref], found_shapes)
         if not found_shapes:
             if has_zero_area() or all(
-                self._is_shape_in_error(child)
+                self._is_shape_in_error(child) or self._is_hidden_in_clip_path(child)
                 for child in self.definitions[ref].iter_children()
             ):
                 # A <clipPath> without any shape or area (empty, lines only, or
-                # only shapes in error) clips everything away. ReportLab ignores a
-                # clipping path without points, so use one without area.
+                # only shapes hidden or in error) clips everything away. ReportLab
+                # ignores a clipping path without points, so use one without area.
                 nothing = ClippingPath()
                 nothing.moveTo(0, 0)
                 nothing.closePath()
@@ -2971,6 +2980,30 @@ class SvgRenderer:
         """Handle the <desc> element (currently a no-op)."""
         pass
 
+    def _parse_view_box(self, node: NodeTracker) -> Optional[Box]:
+        """Return the viewBox of a node, or None if it has no valid one."""
+        # viewBox defines a unitless user-coordinate space (SVG spec §8.1).
+        # Parse as raw floats — never apply unit conversion here.
+        try:
+            values = [
+                _parse_number(v)
+                for v in node.getAttribute("viewBox").replace(",", " ").split()
+            ]
+        except ValueError:
+            return None
+        # Anything but four numbers, or a negative size, is invalid and ignored
+        if len(values) != 4 or values[2] < 0 or values[3] < 0:
+            return None
+        return Box(*values)
+
+    def _has_empty_view_box(self, node: NodeTracker) -> bool:
+        """Tell whether the viewBox of a node has no width or height.
+
+        Such a viewBox disables the rendering of the content.
+        """
+        view_box = self._parse_view_box(node)
+        return view_box is not None and not (view_box.width and view_box.height)
+
     def get_box(self, svg_node: NodeTracker, default_box: bool = False) -> Box:
         """Get the viewBox or dimensions of an SVG node.
 
@@ -2981,18 +3014,10 @@ class SvgRenderer:
         Returns:
             A Box tuple representing the dimensions.
         """
-        view_box = svg_node.getAttribute("viewBox")
+        view_box = self._parse_view_box(svg_node)
         if view_box:
-            # viewBox defines a unitless user-coordinate space (SVG spec §8.1).
-            # Parse as raw floats — never apply unit conversion here.
-            try:
-                values = [_parse_number(v) for v in view_box.replace(",", " ").split()]
-            except ValueError:
-                values = []
-            if len(values) == 4:
-                return Box(*values)
-            # A viewBox that is not four numbers is invalid and ignored per the
-            # SVG spec; fall through to the width/height fallback below.
+            return view_box
+        # Without a valid viewBox, fall back to the width and height
         if default_box:
             # A nested <svg> without width or height is as large as its parent
             # viewport. The root has no parent viewport.
@@ -3044,6 +3069,9 @@ class SvgRenderer:
         group = Group()
         for child in node.iter_children():
             self.renderNode(child, group)
+        if self._has_empty_view_box(node):
+            # The children are still read, as others may refer to them
+            group.contents = []
         self.shape_converter.preserve_space = _saved_preserve_space
         self.attrConverter.set_box(_saved_box)
 
@@ -3382,8 +3410,11 @@ class SvgRenderer:
         the <use>. The viewBox is scaled to it as preserveAspectRatio says, as for an
         <svg>.
         """
+        if self._has_empty_view_box(symbol):
+            group.contents = []
+            return
         view_box = self.get_box(symbol)
-        if not (view_box.width > 0 and view_box.height > 0):
+        if not (view_box.width and view_box.height):
             return
         width, height = self.shape_converter.convert_length_attrs(
             use, "width", "height", defaults=(None,) * 2

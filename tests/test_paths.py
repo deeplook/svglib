@@ -438,6 +438,41 @@ class TestPaths:
         assert clipping.operators == [_MOVETO, _CLOSEPATH]
 
     @pytest.mark.parametrize(
+        "hidden",
+        [
+            pytest.param('display="none"', id="display"),
+            pytest.param('style="display: none"', id="display-style"),
+            pytest.param('visibility="hidden"', id="visibility"),
+            pytest.param('class="off"', id="css-rule"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        ("visible", "bounds"),
+        [
+            ('<rect width="20" height="30"/>', (0, 0, 20, 30)),
+            # nothing is left, so everything is clipped away
+            ("", (0, 0, 0, 0)),
+        ],
+    )
+    def test_clipping_path_skips_hidden_children(self, hidden, visible, bounds):
+        """A hidden child of a <clipPath> added to the clipping path."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg version="1.1" xmlns="http://www.w3.org/2000/svg"
+                 width="100" height="100">
+                <style>.off {{ visibility: hidden }}</style>
+                <clipPath id="clip">
+                    <rect x="50" width="40" height="90" {hidden}/>{visible}
+                </clipPath>
+                <path clip-path="url(#clip)" d="M0,0 H 100 V 100 Z"/>
+            </svg>
+        """
+        )
+        clipping = self.find_clipping(drawing)
+        assert clipping.getBounds() == pytest.approx(bounds)
+
+    @pytest.mark.parametrize(
         "polyline",
         [
             pytest.param('<polyline points="0,0 20,0 20,20"/>', id="default-fill"),
@@ -647,6 +682,7 @@ class TestPaths:
             ("userSpaceOnUse", "scale(2)", 30, (0, 0, 60, 60)),
             # the transform is in user units, after the bounding box is applied
             ("objectBoundingBox", "translate(10)", 0.5, (20, 10, 60, 40)),
+            ("objectBoundingBox", "scale(2 1)", 0.5, (20, 10, 100, 40)),
         ],
     )
     def test_clipping_path_transform_attribute(self, units, transform, size, bounds):
