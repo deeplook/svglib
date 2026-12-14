@@ -439,6 +439,18 @@ class _BoundingBoxClippingPath(ClippingPath):
     replaced by a ClippingPath in user units once the bounding box is known.
     """
 
+    # The transform of the <clipPath>, applied once the path is in user units
+    _matrix: Optional[tuple[float, ...]] = None
+
+
+def _transform_points(points: list[float], matrix: tuple[float, ...]) -> list[float]:
+    """Return the x, y pairs of a path transformed by an SVG matrix."""
+    a, b, c, d, e, f = matrix
+    result = []
+    for x, y in zip(points[::2], points[1::2]):
+        result += [a * x + c * y + e, b * x + d * y + f]
+    return result
+
 
 def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
     """Return the clipping path in user units, in the bounding box of its element.
@@ -462,6 +474,8 @@ def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
         x0 + value * width if i % 2 == 0 else y0 + value * height
         for i, value in enumerate(clipping.points)
     ]
+    if clipping._matrix:
+        result.points = _transform_points(result.points, clipping._matrix)
     return result
 
 
@@ -2133,6 +2147,7 @@ class SvgRenderer:
                     fallback = _URL_FALLBACK_RE.match(fill_val)
                     reference = fallback.group(1) if fallback else fill_val
                     m = _GRADIENT_URL_RE.fullmatch(reference)
+                self._apply_solid_stroke(node, item)
                 if m:
                     grad_id = m.group(2)
                     grad_def = self._resolve_gradient(grad_id)
@@ -2286,6 +2301,24 @@ class SvgRenderer:
         grad_def["percents"] = percents
 
         self.gradient_defs[grad_id] = grad_def
+
+    def _apply_solid_stroke(self, node: NodeTracker, item: Any) -> None:
+        """Paint the stroke of a shape that refers to a gradient with one stop.
+
+        Such a gradient is its solid color (SVG 1.1 §13.2.4); Inkscape writes its
+        swatches like this. ReportLab cannot stroke with a real gradient.
+        """
+        value = _without_important(self.attrConverter.findAttr(node, "stroke"))
+        fallback = _URL_FALLBACK_RE.match(value)
+        match = _GRADIENT_URL_RE.fullmatch(fallback.group(1) if fallback else value)
+        if not match:
+            return
+        grad_def = self._resolve_gradient(match.group(2))
+        if grad_def is None:
+            return
+        stops = grad_def.get("stops", [])
+        if len(stops) == 1:
+            _set_stroke(item, stops[0][1])
 
     def _resolve_gradient(self, grad_id: str) -> Optional[_GradientDef]:
         """Return a fully resolved gradient dict, following xlink:href chains."""
@@ -2744,6 +2777,14 @@ class SvgRenderer:
             else ClippingPath
         )
         clip = clip_class(copy_from=combined_shape)
+        transform = self.definitions[ref].getAttribute("transform")
+        if transform:
+            group = Group()
+            self.shape_converter.applyTransformOnGroup(transform, group)
+            if isinstance(clip, _BoundingBoxClippingPath):
+                clip._matrix = group.transform
+            else:
+                clip.points = _transform_points(clip.points, group.transform)
         self._clip_chain_depth += 1
         try:
             clip.outer = self.get_clippath(self.definitions[ref])
@@ -3492,6 +3533,17 @@ def _clear_fill(item: Any) -> None:
             _clear_fill(child)
     elif getattr(item, "fillColor", None) is not None:
         item.fillColor = None
+
+
+def _set_stroke(item: Any, color: Any) -> None:
+    """Stroke a shape, or all the shapes in a group, with a color and its opacity."""
+    if isinstance(item, Group):
+        for child in item.contents:
+            _set_stroke(child, color)
+    elif not isinstance(item, String):  # ReportLab cannot stroke a string
+        opacity = getattr(item, "strokeOpacity", None)
+        item.strokeColor = color
+        item.strokeOpacity = color.alpha * (1.0 if opacity is None else opacity)
 
 
 _PAINT_ORDER_KEYWORDS = ("fill", "stroke", "markers")
