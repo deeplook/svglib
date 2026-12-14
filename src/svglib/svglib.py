@@ -439,6 +439,18 @@ class _BoundingBoxClippingPath(ClippingPath):
     replaced by a ClippingPath in user units once the bounding box is known.
     """
 
+    # The transform of the <clipPath>, applied once the path is in user units
+    _matrix: Optional[tuple[float, ...]] = None
+
+
+def _transform_points(points: list[float], matrix: tuple[float, ...]) -> list[float]:
+    """Return the x, y pairs of a path transformed by an SVG matrix."""
+    a, b, c, d, e, f = matrix
+    result = []
+    for x, y in zip(points[::2], points[1::2]):
+        result += [a * x + c * y + e, b * x + d * y + f]
+    return result
+
 
 def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
     """Return the clipping path in user units, in the bounding box of its element.
@@ -462,6 +474,8 @@ def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
         x0 + value * width if i % 2 == 0 else y0 + value * height
         for i, value in enumerate(clipping.points)
     ]
+    if clipping._matrix:
+        result.points = _transform_points(result.points, clipping._matrix)
     return result
 
 
@@ -2763,6 +2777,14 @@ class SvgRenderer:
             else ClippingPath
         )
         clip = clip_class(copy_from=combined_shape)
+        transform = self.definitions[ref].getAttribute("transform")
+        if transform:
+            group = Group()
+            self.shape_converter.applyTransformOnGroup(transform, group)
+            if isinstance(clip, _BoundingBoxClippingPath):
+                clip._matrix = group.transform
+            else:
+                clip.points = _transform_points(clip.points, group.transform)
         self._clip_chain_depth += 1
         try:
             clip.outer = self.get_clippath(self.definitions[ref])
