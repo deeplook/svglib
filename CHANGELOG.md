@@ -273,6 +273,8 @@
 - A `viewBox` with a width or height of 0 now disables the rendering of its content,
   as in browsers, where it was drawn without the `viewBox`. A `viewBox` with a
   negative width or height is now ignored (#646).
+- A `stroke` that refers to a gradient with one stop, such as an Inkscape swatch, is
+  now painted in the color of the stop. The shape had no stroke (#648).
 
 ## 2.5.0 (2026-11-27)
 

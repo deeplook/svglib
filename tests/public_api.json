@@ -401,6 +401,7 @@
    "members": [
     "_add_style_rules",
     "_apply_gradient_fill",
+    "_apply_solid_stroke",
     "_build_clippath",
     "_clips_overflow",
     "_empty_non_invertible_groups",
@@ -646,6 +647,9 @@
   },
   "_renderPath": {
    "what": "external"
+  },
+  "_set_stroke": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:item, POSITIONAL_OR_KEYWORD:color)"
   },
   "_shape_to_pdf_path": {
    "what": "callable(POSITIONAL_OR_KEYWORD:canvas, POSITIONAL_OR_KEYWORD:shape)"

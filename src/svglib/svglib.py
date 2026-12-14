@@ -2133,6 +2133,7 @@ class SvgRenderer:
                     fallback = _URL_FALLBACK_RE.match(fill_val)
                     reference = fallback.group(1) if fallback else fill_val
                     m = _GRADIENT_URL_RE.fullmatch(reference)
+                self._apply_solid_stroke(node, item)
                 if m:
                     grad_id = m.group(2)
                     grad_def = self._resolve_gradient(grad_id)
@@ -2286,6 +2287,24 @@ class SvgRenderer:
         grad_def["percents"] = percents
 
         self.gradient_defs[grad_id] = grad_def
+
+    def _apply_solid_stroke(self, node: NodeTracker, item: Any) -> None:
+        """Paint the stroke of a shape that refers to a gradient with one stop.
+
+        Such a gradient is its solid color (SVG 1.1 §13.2.4); Inkscape writes its
+        swatches like this. ReportLab cannot stroke with a real gradient.
+        """
+        value = _without_important(self.attrConverter.findAttr(node, "stroke"))
+        fallback = _URL_FALLBACK_RE.match(value)
+        match = _GRADIENT_URL_RE.fullmatch(fallback.group(1) if fallback else value)
+        if not match:
+            return
+        grad_def = self._resolve_gradient(match.group(2))
+        if grad_def is None:
+            return
+        stops = grad_def.get("stops", [])
+        if len(stops) == 1:
+            _set_stroke(item, stops[0][1])
 
     def _resolve_gradient(self, grad_id: str) -> Optional[_GradientDef]:
         """Return a fully resolved gradient dict, following xlink:href chains."""
@@ -3492,6 +3511,17 @@ def _clear_fill(item: Any) -> None:
             _clear_fill(child)
     elif getattr(item, "fillColor", None) is not None:
         item.fillColor = None
+
+
+def _set_stroke(item: Any, color: Any) -> None:
+    """Stroke a shape, or all the shapes in a group, with a color and its opacity."""
+    if isinstance(item, Group):
+        for child in item.contents:
+            _set_stroke(child, color)
+    elif not isinstance(item, String):  # ReportLab cannot stroke a string
+        opacity = getattr(item, "strokeOpacity", None)
+        item.strokeColor = color
+        item.strokeOpacity = color.alpha * (1.0 if opacity is None else opacity)
 
 
 _PAINT_ORDER_KEYWORDS = ("fill", "stroke", "markers")
