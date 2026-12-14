@@ -277,6 +277,9 @@
   was ignored, so the element was clipped at the wrong place or size (#645).
 - A `stroke` that refers to a gradient with one stop, such as an Inkscape swatch, is
   now painted in the color of the stop. The shape had no stroke (#648).
+- A `text` split by a `<tspan>` with `text-anchor="middle"` or `"end"` is now aligned
+  as a whole, as in browsers. Each part was aligned on its own, so the parts were
+  moved apart or over each other (#647).
 
 ## 2.5.0 (2026-11-27)
 

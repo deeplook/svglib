@@ -2,6 +2,7 @@
 
 import pytest
 from reportlab.lib import colors
+from reportlab.pdfbase.pdfmetrics import stringWidth
 
 from tests.utils import (
     drawing_from_svg,
@@ -292,6 +293,45 @@ class TestTextNode:
         assert main_group.contents[0].contents[7].y == -20 - (1.5 * 28)
         assert main_group.contents[0].contents[7].text == "Complete"
         assert main_group.contents[0].contents[8].text == " The end"
+
+
+class TestTextAnchor:
+    @pytest.mark.parametrize(("anchor", "factor"), [("middle", 0.5), ("end", 1)])
+    def test_text_split_by_tspan_is_anchored_as_a_whole(self, anchor, factor):
+        """Each part of the text was anchored at its own start."""
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+              <text x="100" y="50" font-family="Helvetica" font-size="10"
+                    text-anchor="{anchor}">ab<tspan dx="5">cd</tspan>ef</text>
+            </svg>
+        """
+        )
+        strings = drawing.contents[0].contents[0].contents
+        width = stringWidth("abcdef", "Helvetica", 10) + 5
+        start = 100 - width * factor
+        assert [s.textAnchor for s in strings] == ["start"] * 3
+        assert [s.x for s in strings] == pytest.approx(
+            [
+                start,
+                start + stringWidth("ab", "Helvetica", 10) + 5,
+                start + stringWidth("abcd", "Helvetica", 10) + 5,
+            ]
+        )
+
+    def test_tspan_with_its_own_position_is_anchored_alone(self):
+        drawing = drawing_from_svg(
+            """
+            <?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">
+              <text text-anchor="middle"><tspan x="100" y="20">first</tspan><tspan
+                    x="100" y="40">second</tspan></text>
+            </svg>
+        """
+        )
+        strings = drawing.contents[0].contents[0].contents
+        assert [(s.x, s.textAnchor) for s in strings] == [(100, "middle")] * 2
 
 
 class TestHiddenText:
