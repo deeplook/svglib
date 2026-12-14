@@ -275,6 +275,8 @@
   negative width or height is now ignored (#646).
 - The `transform` of a `<clipPath>` is now applied to its shapes, as in browsers. It
   was ignored, so the element was clipped at the wrong place or size (#645).
+- A `stroke` that refers to a gradient with one stop, such as an Inkscape swatch, is
+  now painted in the color of the stop. The shape had no stroke (#648).
 
 ## 2.5.0 (2026-11-27)
 

@@ -1328,3 +1328,33 @@ class TestGradients:
 
         [(_, color)] = renderer.gradient_defs["g1"]["stops"]
         assert color.alpha == pytest.approx(expected)
+
+
+class TestSolidGradientStroke:
+    def stroked_shapes(self, stops, attributes=""):
+        drawing = drawing_from_svg(
+            f"""
+            <?xml version="1.0"?>
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+              <linearGradient id="g">{stops}</linearGradient>
+              <rect width="50" height="50" fill="none" stroke="url(#g)" {attributes}/>
+              <text y="80" stroke="url(#g)">text</text>
+            </svg>
+        """
+        )
+        return drawing.contents[0].contents[0]
+
+    def test_gradient_with_one_stop_paints_the_stroke(self):
+        """The stroke of an Inkscape swatch was not drawn."""
+        rect = self.stroked_shapes(
+            '<stop offset="0" stop-color="red" stop-opacity="0.5"/>',
+            'stroke-opacity="0.5"',
+        )
+        assert rect.strokeColor.rgb() == (1, 0, 0)
+        assert rect.strokeOpacity == 0.25
+
+    def test_gradient_with_more_stops_leaves_the_stroke(self):
+        rect = self.stroked_shapes(
+            '<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>'
+        )
+        assert rect.strokeColor is None
