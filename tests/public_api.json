@@ -537,6 +537,16 @@
   "_TRANSFORM_UNIT_RE": {
    "what": "external"
   },
+  "_TextChunk": {
+   "bases": [
+    "object"
+   ],
+   "members": [
+    "add",
+    "align"
+   ],
+   "what": "class(POSITIONAL_OR_KEYWORD:start, POSITIONAL_OR_KEYWORD:anchor)"
+  },
   "_URL_FALLBACK_RE": {
    "what": "external"
   },

@@ -3596,6 +3596,36 @@ def _without_important(value: Any) -> Any:
     return value
 
 
+class _TextChunk:
+    """A run of text that text-anchor aligns as one piece (SVG 1.1 §10.9.1)."""
+
+    def __init__(self, start: float, anchor: str) -> None:
+        self.start = start
+        self.end = start
+        self.anchor = anchor
+        self.shapes: list[String] = []
+        self.fragments = 0
+        self.whole = True
+
+    def add(self, shape: String, end: float) -> None:
+        self.shapes.append(shape)
+        self.fragments += 1
+        self.end = end
+
+    def align(self) -> None:
+        """Move the strings by the width of the chunk, as its anchor asks.
+
+        A single string is left to its own textAnchor.
+        """
+        factor = {"middle": 0.5, "end": 1.0}.get(self.anchor)
+        if factor is None or self.fragments < 2 or not self.whole:
+            return
+        shift = (self.end - self.start) * factor
+        for shape in self.shapes:
+            shape.x -= shift
+            shape.textAnchor = "start"
+
+
 class Svg2RlgShapeConverter(SvgShapeConverter):
     """A class for converting SVG shapes to ReportLab Graphics shapes."""
 
@@ -3838,6 +3868,9 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
         gr = Group()
 
         frag_lengths: list[float] = []
+        # The text chunks, which text-anchor aligns as a whole
+        chunks: list[_TextChunk] = []
+        chunk: Optional[_TextChunk] = None
 
         dx0: float = 0
         dy0: float = 0
@@ -3945,6 +3978,10 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
             # When x, y, dx, or dy is a list, we calculate position for each char of
             # text.
             if any(isinstance(val, list) for val in (x1, y1, dx, dy)):
+                # Characters placed one by one are anchored one by one
+                if chunk is not None:
+                    chunk.whole = False
+                chunk = None
                 if has_x:
                     xlist = x1 if isinstance(x1, list) else [x1]
                 else:
@@ -3989,6 +4026,21 @@ class Svg2RlgShapeConverter(SvgShapeConverter):
                     self.applyStyleOnShape(shape, subnode)
                 if not hidden:
                     gr.add(shape)
+                # An absolute position starts a new chunk; the text that follows
+                # on from the one before it belongs to the same chunk
+                start, step = cast(float, new_x), cast(float, dx)
+                if (
+                    chunk is None
+                    or has_x
+                    or has_y
+                    or not math.isclose(start - chunk.end, step, abs_tol=1e-6)
+                ):
+                    chunk = _TextChunk(start, shape.textAnchor)
+                    chunks.append(chunk)
+                chunk.add(shape, start + frag_lengths[-1])
+
+        for chunk in chunks:
+            chunk.align()
 
         gr.scale(1, -1)
 

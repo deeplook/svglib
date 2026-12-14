@@ -273,6 +273,9 @@
 - A `viewBox` with a width or height of 0 now disables the rendering of its content,
   as in browsers, where it was drawn without the `viewBox`. A `viewBox` with a
   negative width or height is now ignored (#646).
+- A `text` split by a `<tspan>` with `text-anchor="middle"` or `"end"` is now aligned
+  as a whole, as in browsers. Each part was aligned on its own, so the parts were
+  moved apart or over each other (#647).
 
 ## 2.5.0 (2026-11-27)
 
