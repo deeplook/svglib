@@ -103,6 +103,55 @@ class TestSvg2rlgInput:
         assert svglib.svg2rlg(source) is None
         assert "MAX_SVGZ_BYTES" in caplog.text
 
+    @pytest.mark.parametrize("name", ["bomb.svg", "bomb", "bomb.png", "bomb.SVG"])
+    @pytest.mark.parametrize("path_type", [str, pathlib.Path])
+    def test_gzip_file_with_any_name_is_not_unpacked_past_the_limit(
+        self, tmp_path, monkeypatch, caplog, name, path_type
+    ):
+        """libxml2 unpacks a gzip file whatever its name, so the limit must apply."""
+        xml = self._rects(2000)
+        source = tmp_path / name
+        source.write_bytes(gzip.compress(xml))
+        assert source.stat().st_size < len(xml) / 10
+
+        monkeypatch.setattr(svglib, "MAX_SVGZ_BYTES", len(xml) - 1)
+        assert svglib.svg2rlg(path_type(source)) is None
+        assert "MAX_SVGZ_BYTES" in caplog.text
+
+    def test_gzip_file_with_any_name_of_the_size_of_the_limit_is_converted(
+        self, tmp_path, monkeypatch
+    ):
+        xml = self._rects(2000)
+        source = tmp_path / "drawing.svg"
+        source.write_bytes(gzip.compress(xml))
+
+        monkeypatch.setattr(svglib, "MAX_SVGZ_BYTES", len(xml))
+        assert svglib.svg2rlg(str(source)) is not None
+
+    def test_external_gzip_file_is_not_unpacked_past_the_limit(
+        self, tmp_path, monkeypatch, caplog
+    ):
+        """An svg that a <use> refers to is read by the same loader."""
+        xml = self._rects(2000)
+        (tmp_path / "other.svg").write_bytes(gzip.compress(xml))
+        main = tmp_path / "main.svg"
+        main.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            'xmlns:xlink="http://www.w3.org/1999/xlink" width="9" height="9">'
+            '<use xlink:href="other.svg"/></svg>'
+        )
+        monkeypatch.setattr(svglib, "MAX_SVGZ_BYTES", len(xml) - 1)
+        svglib.svg2rlg(str(main))
+        assert "MAX_SVGZ_BYTES" in caplog.text
+
+    def test_plain_file_is_not_limited(self, tmp_path, monkeypatch):
+        xml = self._rects(2000)
+        source = tmp_path / "plain.svg"
+        source.write_bytes(xml)
+
+        monkeypatch.setattr(svglib, "MAX_SVGZ_BYTES", 100)
+        assert svglib.svg2rlg(str(source)) is not None
+
     def test_svgz_of_the_size_of_the_limit_is_converted(self, tmp_path, monkeypatch):
         xml = self._rects(2000)
         source = tmp_path / "drawing.svgz"
