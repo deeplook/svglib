@@ -22,7 +22,6 @@ classifiers = [
     "Operating System :: POSIX",
     "Natural Language :: English",
     "Programming Language :: Python",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -40,7 +39,7 @@ license = "LGPL-3.0-or-later"
 license-files = [
     "LICENSE.txt",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "cssselect2>=0.2.0",
     "lxml>=6.0.0",
@@ -88,7 +87,7 @@ select = [
 quote-style = "double"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 ignore_missing_imports = true
 warn_unused_ignores = true
 
