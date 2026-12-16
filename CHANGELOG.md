@@ -15,20 +15,26 @@ sixty details of the drawing closer to what browsers do.
 - Inputs that made `svg2rlg()` take quadratic time, or gigabytes, are now bounded
   (CWE-400, CWE-407):
   - a `<clipPath>` with many shapes, or referenced by many elements: 8000 shapes took a
-    minute and 200 references to 500 shapes took 50 s, both now about a second (#617);
-  - a path with very many subpaths: 256,000 `m` commands took 18 s, now 1 s (#623);
+    minute and 200 references to 500 shapes took 50 s, both now about a second
+    (GHSA-vf8v-v7rp-6qj3, #617). Thanks to @hgrgr for the report;
+  - a path with very many subpaths: 256,000 `m` commands took 18 s, now 1 s
+    (GHSA-v93r-jpv6-vqj6, #623). Thanks to @g4lb for the report;
   - many `<use>` of a large element: an element costs 1 plus 1 per 100 characters of
     its attributes and text, so 2000 uses of a path of 20,000 points (5 minutes, 4.4 GB)
-    stop after 1 s (#625);
+    stop after 1 s (GHSA-66fq-8vj6-gw99, #625). Thanks to @zachariah-mithani for the
+    report;
   - many `<textPath>` on the same `<path>`: converted and sampled once, 1.7 s now 0.09 s
-    for 200 references (#624);
+    for 200 references (GHSA-w5f3-g525-956m, #624). Thanks to @manus-use for the
+    report;
   - a chain of `<clipPath>` that refer to each other is followed up to
-    `MAX_CLIP_PATH_CHAIN` (32) links, the rest is ignored with a warning (#633).
+    `MAX_CLIP_PATH_CHAIN` (32) links, the rest is ignored with a warning
+    (GHSA-vf8v-v7rp-6qj3, #633).
 - A gzip file is read up to `MAX_SVGZ_BYTES` (16 MiB) and refused beyond that, as a file
   that cannot be parsed: the error is logged and `svg2rlg()` returns `None`. A `.svgz`
   file, a `gzip.GzipFile` and any file that starts with the gzip magic bytes, whatever
   its name, count, also when an SVG refers to it with `<use>` or `<image>`. A plain
-  SVG file is not limited (CWE-400, CWE-409, #631, #651).
+  SVG file is not limited (CWE-400, CWE-409, GHSA-3hwf-v7mg-hmhh, #631, #651). Thanks
+  to @nicholaswilliamsons09 for the report.
 - An `<image>` that refers to a file by its path, such as `href="avatar.png"`, was opened
   by Pillow with the decoder chosen from the bytes of the file, so an EPS file with any
   name made it run Ghostscript, where that is installed (CWE-20, CWE-94). Such an image
@@ -36,7 +42,7 @@ sixty details of the drawing closer to what browsers do.
   `FILE_IMAGE_FORMATS` (PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF, ICO, CUR, PPM, TGA,
   PCX, JPEG 2000); any other file is skipped with the error a file that is not an image
   already got. A format of a Pillow plugin, such as HEIC with `pillow-heif`, can be added
-  to that tuple (#630).
+  to that tuple (GHSA-5xm8-gp64-c974, #630). Thanks to @marco8154 for the report.
 - The limits are attributes of `svglib.svglib`, to be set before converting:
   `MAX_SVGZ_BYTES`, `MAX_USE_EXPANSIONS` (10,000), `MAX_USE_CLONED_ELEMENTS` (20,000)
   with `USE_CHARS_PER_COST` (100), `MAX_CLIP_PATH_CHAIN` (32) and `FILE_IMAGE_FORMATS`.
