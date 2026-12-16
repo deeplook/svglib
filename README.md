@@ -57,10 +57,50 @@ and some selected [symbols from Wikipedia](https://en.wikipedia.org/wiki/List_of
 
 - `@import` rules in stylesheets are ignored. CSS is supported, but the range
   of supported attributes is still limited
-- clip paths support `path`, `rect`, `circle`, `ellipse` and `polygon` shapes,
-  but only one `clip-rule` per `clipPath`.
+- clip paths support `path`, `rect`, `circle`, `ellipse`, `polygon`, `polyline`
+  and `line` shapes, but not `text`, and only one `clip-rule` per `clipPath`.
 - SVG `mask` elements are not supported
 - SVG `ForeignObject` elements are not supported.
+
+
+## Converting untrusted SVG files
+
+A small SVG file can ask for a lot of work: nested `<use>` elements, long paths, a
+gzip file that unpacks to gigabytes. `svglib` bounds the work with the limits below.
+When a limit is reached, the rest of the offending input is skipped and an error is
+logged, or `svg2rlg()` returns `None` for a file that is refused as a whole. The
+limits are plain attributes of the `svglib.svglib` module, there are no environment
+variables. Set them before converting:
+
+```python
+from svglib import svglib
+
+svglib.MAX_SVGZ_BYTES = 4 * 1024 * 1024  # accept less than the default 16 MiB
+drawing = svglib.svg2rlg("upload.svg", external_reference_root="/srv/uploads")
+```
+
+| Setting | Default | What it bounds |
+| --- | --- | --- |
+| `MAX_SVGZ_BYTES` | 16 MiB | Size of a gzip file after it is unpacked. It applies to `.svgz` files, `gzip.GzipFile` objects and any file that starts with the gzip magic bytes, whatever its name, also when an SVG refers to one. Parsing takes about 22 bytes of memory per byte of XML, and converting about 100. Raise it for a file with large embedded images. |
+| `MAX_USE_EXPANSIONS` | 10,000 | Number of `<use>` and `<image href="#id">` expansions per document, external SVGs included. |
+| `MAX_USE_CLONED_ELEMENTS` | 20,000 | Cost of the elements cloned by those expansions. An element costs 1, plus 1 for every `USE_CHARS_PER_COST` characters of its attributes and text. |
+| `USE_CHARS_PER_COST` | 100 | See above. |
+| `MAX_CLIP_PATH_CHAIN` | 32 | Number of links followed in a chain of `<clipPath>` elements that refer to each other. A link past the limit is ignored with a warning. |
+| `FILE_IMAGE_FORMATS` | PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF, ICO, CUR, PPM, TGA, PCX, JPEG 2000 | Raster formats that Pillow may decode for an `<image>` that refers to a file by its path. Any other file is skipped, so an EPS file named `avatar.png` does not run Ghostscript. A format of a Pillow plugin, such as HEIC with `pillow-heif`, can be added to this tuple. |
+| `DATA_URI_IMAGE_FORMATS` | PNG, JPEG | The same for an image embedded as a `data:` URI. |
+
+Two more settings are arguments of `svg2rlg()`:
+
+- `external_reference_root`: a directory outside of which external `<image>` and
+  `<use>` references are refused. Without it, relative references, including `..`,
+  are followed. Absolute paths are always refused. Set it whenever the SVG comes
+  from an untrusted source.
+- `resolve_entities` (default `False`): whether XML entities are resolved. Leave it
+  off for untrusted files.
+
+The limits bound the work of one document, not the work of one process. A service
+that converts uploads should also run the conversion with its own memory and time
+limits, for example in a worker process.
 
 
 ## Examples

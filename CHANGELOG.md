@@ -2,290 +2,107 @@
 
 ## Unreleased
 
+This release closes several denial-of-service and code-execution reports, makes
+`svg2rlg()` survive invalid input that used to fail the whole file, and brings about
+sixty details of the drawing closer to what browsers do.
+
 ### Security
 
-- An `<image>` that refers to a file by its path, such as `href="avatar.png"`, was
-  opened by Pillow with the decoder chosen from the bytes of the file, as a `data:`
-  URI was before 2.5.0, so an EPS file with any name, such as an uploaded picture next
-  to the SVG, made it run Ghostscript, where that is installed, already in `svg2rlg()`
-  (CWE-20, CWE-94). Such an image is now decoded only if it is a raster image of one
-  of the formats in `FILE_IMAGE_FORMATS`: PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF,
-  ICO, CUR, PPM, TGA, PCX and JPEG 2000. Any other file is skipped with the error
-  that a file that is not an image already got. A format that a Pillow plugin adds,
-  such as HEIC with `pillow-heif`, can be added to that tuple. A file whose size
-  exceeds the limit of Pillow is skipped as well, instead of making `svg2rlg()`
-  raise (#630).
-- A `.svgz` file, or a `gzip.GzipFile`, that `svg2rlg()` reads was unpacked to any
-  size, so a file of a few kilobytes, which gzip can make a thousand times larger,
-  made it read and parse a document of many megabytes, in time and memory sized by
-  the unpacked document and not by the file (CWE-400). It is now read up to
-  `MAX_SVGZ_BYTES` (16 MiB) and refused beyond that, like a file that cannot be
-  parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
-  not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
-- The limit of `MAX_SVGZ_BYTES` applied to a gzip file by its name, `.svgz`, and not by
-  its content, but libxml2 unpacks a gzip file whatever its name. A bomb saved as
-  `evil.svg`, or with no extension, was unpacked to any size when it was given to
-  `svg2rlg()` as a path, as was one that an SVG refers to with `<use>` or `<image>`
-  (CWE-400, CWE-409). A file that starts with the gzip magic bytes is now limited,
-  whatever its name (#651).
+- Inputs that made `svg2rlg()` take quadratic time, or gigabytes, are now bounded
+  (CWE-400, CWE-407):
+  - a `<clipPath>` with many shapes, or referenced by many elements: 8000 shapes took a
+    minute and 200 references to 500 shapes took 50 s, both now about a second (#617);
+  - a path with very many subpaths: 256,000 `m` commands took 18 s, now 1 s (#623);
+  - many `<use>` of a large element: an element costs 1 plus 1 per 100 characters of
+    its attributes and text, so 2000 uses of a path of 20,000 points (5 minutes, 4.4 GB)
+    stop after 1 s (#625);
+  - many `<textPath>` on the same `<path>`: converted and sampled once, 1.7 s now 0.09 s
+    for 200 references (#624);
+  - a chain of `<clipPath>` that refer to each other is followed up to
+    `MAX_CLIP_PATH_CHAIN` (32) links, the rest is ignored with a warning (#633).
+- A gzip file is read up to `MAX_SVGZ_BYTES` (16 MiB) and refused beyond that, as a file
+  that cannot be parsed: the error is logged and `svg2rlg()` returns `None`. A `.svgz`
+  file, a `gzip.GzipFile` and any file that starts with the gzip magic bytes, whatever
+  its name, count, also when an SVG refers to it with `<use>` or `<image>`. A plain
+  SVG file is not limited (CWE-400, CWE-409, #631, #651).
+- An `<image>` that refers to a file by its path, such as `href="avatar.png"`, was opened
+  by Pillow with the decoder chosen from the bytes of the file, so an EPS file with any
+  name made it run Ghostscript, where that is installed (CWE-20, CWE-94). Such an image
+  is now decoded only if it is a raster image of one of the formats in
+  `FILE_IMAGE_FORMATS` (PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF, ICO, CUR, PPM, TGA,
+  PCX, JPEG 2000); any other file is skipped with the error a file that is not an image
+  already got. A format of a Pillow plugin, such as HEIC with `pillow-heif`, can be added
+  to that tuple (#630).
+- The limits are attributes of `svglib.svglib`, to be set before converting:
+  `MAX_SVGZ_BYTES`, `MAX_USE_EXPANSIONS` (10,000), `MAX_USE_CLONED_ELEMENTS` (20,000)
+  with `USE_CHARS_PER_COST` (100), `MAX_CLIP_PATH_CHAIN` (32) and `FILE_IMAGE_FORMATS`.
+  Pass `external_reference_root` to `svg2rlg()` to keep external references inside one
+  directory when the SVG comes from an untrusted source.
 
 ### Added
 
+- `clip-path` on a `<clipPath>`: an element is clipped by both, cycles are not followed
+  (#633); `transform` on a `<clipPath>` (#645); `<polyline>` and `<line>` in a
+  `<clipPath>`, which were ignored (#579). `<text>` in a `<clipPath>` is still not
+  supported.
+- `paint-order`, as an attribute, in `style` and in `<style>` rules, inherited; the
+  `markers` keyword is accepted without effect (#636).
+- `transform-origin` and `transform-box: view-box` (#638), and the units of the CSS
+  `transform` property: `px` and `deg`, `grad`, `rad`, `turn` (#637).
+- `stroke-dashoffset`, which was ignored (#586); a `<symbol viewBox>` scaled to the
+  size of its `<use>` (#583).
+- CSS Color 4 `rgb()` and `hsl()`, such as `rgb(255 0 0 / 50%)` (#599); `!important`
+  (#603) and property names in any case (#605).
 
 ### Fixed
 
-- A negative `font-size` is now ignored, as in browsers, so the size is inherited. It
-  was used as it was, which drew mirrored text (#640).
-- A gradient that refers with `href` to one that refers to another now takes the
-  stops and the attributes of the whole chain, as in browsers. The chain was followed
-  one step only, so such a gradient had no stops and was not painted (#578).
-- The percentages of a gradient are now read when its units are known, which can
-  be the units of the gradient it refers to with `href`: a gradient that only adds
-  `x2="50%"` to one in `gradientUnits="userSpaceOnUse"` read it as a fraction of 1
-  user unit, so it was a flat color over the whole shape, and now it is half of the
-  viewport, as in browsers (#577).
-- A `<clipPath>` with `clipPathUnits="objectBoundingBox"` is now stretched to the
-  bounding box of the element it clips, for a shape and for a group, as in browsers.
-  Its coordinates, which are fractions of the box, were read as user units, so the
-  clip was a tiny shape at the origin and the element disappeared (#576).
-- The `x` and `y` of the `viewBox` of a nested `<svg>` are now the corner of its
-  viewport, as in browsers. They were ignored, so a nested `<svg viewBox="10 10 30 30">`
-  drew its content shifted by that amount (#581).
-- The content of a nested `<svg>` that is outside of its viewport is no longer drawn,
-  as in browsers, unless its `overflow` is `visible` or `auto`. It was drawn over the
-  rest of the drawing, so an `<svg viewBox="0 0 50 50" preserveAspectRatio="xMidYMid slice">`
-  was not cut to its viewport (#582).
-- A `<use>` of a `<symbol>` with a `viewBox` now scales the symbol to its `width` and
-  `height`, which are 100% of the viewport by default, with the `x` and `y` of the
-  `viewBox` and its `preserveAspectRatio`, as in browsers. The `viewBox` was ignored,
-  so the symbol was drawn at its own size and an icon sprite was not scaled (#583).
-- A `stroke` of `currentColor` is now black when no `color` is set, as in browsers.
-  It was not drawn, so an icon with `stroke="currentColor"` on its root, as in the
-  Feather or Lucide icons, had no lines. A `fill` of `currentColor` was black already (#584).
-- A gradient fill is now painted with the `fill-opacity` and the `opacity` of its shape,
-  as in browsers. They were ignored, so a shape with `fill="url(#g)" opacity=".5"`,
-  or in a group with an `opacity`, was painted opaque (#585).
-- The `stroke-dashoffset` is now applied, as in browsers: the dashes start that far
-  into their pattern, and a negative offset moves them backwards. It was ignored, so
-  a path with `stroke-dasharray="80" stroke-dashoffset="80"`, which animated icons
-  use to hide a line until it is drawn, was drawn in full (#586).
-- Numbers that only a sign or a decimal point separates are now read in the
-  `points` of a `<polygon>` or a `<polyline>` and in a `transform`, as in browsers.
-  `points="10-10 90-10 50 80"` raised `ValueError`, so the whole file could not be
-  converted, and a `transform="translate(50-5)"` was ignored with a warning (#587).
-- An element with a transform that cannot be inverted, such as `scale(0)`, is now
-  left out, as in browsers. The conversion succeeded, but drawing the result raised
-  `ZeroDivisionError`, so one hidden element made the whole file fail (#588).
-- A command that follows `z` in a path, other than `m` or `M`, now starts at the
-  start of the closed subpath, as in browsers. Relative coordinates, and the missing
-  coordinate of `H` and `V`, were taken from the last point before the `z`, so the
-  rest of the path was drawn in the wrong place (#589).
-- The `stop-opacity` of a gradient stop can now be a percentage, such as `50%`, or
-  end with `!important`, and is limited to 0 to 1, as in browsers. A percentage or
-  `!important` gave an opaque stop, and a value such as `2` or `-1` was used as it
-  was. This shows in a gradient with no extent, which is painted in the color of
-  its last stop; other gradients are not yet painted with the opacity of their stops (#590).
-- A paint with a fallback, such as `fill="url(#a) blue"`, is now read, as in
-  browsers. Nothing was painted, even when the gradient existed. The gradient is
-  painted, and the fallback is used for a reference that cannot be found (#591).
-- An `<ellipse>` with only one of `rx` and `ry` is now a circle of that radius,
-  as in browsers. The missing radius was 0, so the ellipse was not drawn (#592).
-- A `<path>` whose data does not start with a moveto is now not drawn, as in
-  browsers, with a warning, and a `<clipPath>` with only such paths clips
-  everything away. Data such as `d="L10 10 H90"`, `d="Z"` or `d="10 10 90 90"`
-  raised `AssertionError`, `KeyError` or `IndexError`, so one such path made the
-  whole file fail (#593).
-- A `<polygon>` or a `<polyline>` with an odd number of coordinates is now drawn
-  without the last one, as in browsers, with a warning. The whole shape was left
-  out, also from a `<clipPath>`, so what it clipped was not clipped (#595).
-- A path is now drawn up to the first command that lacks numbers, as in browsers.
-  Data such as `d="M10 10 L60 10 L60"` or `d="M10"` raised `TypeError` or
-  `IndexError`, and numbers after `z` raised `ValueError`, so one such path made
-  the whole file fail (#596).
-- An invalid length of a shape, an image or an `<svg>`, such as `width="abc"` or
-  `rx="auto"`, is now ignored with a warning, as if the attribute was missing. It
-  raised `ValueError`, so one such value made the whole file fail. Units are now
-  read in any case, such as `100Q` or `40PX`, which raised it too (#597).
-- The `width` and `height` of a `<use>` that refers to an `<svg>` now replace
-  those of the `<svg>`, as in browsers. They were ignored, so an `<svg viewBox>`
-  without a size filled the whole viewport instead of the size that the `<use>`
-  asked for (#594).
-- Text in a `<tspan>` with `display="none"` or `visibility="hidden"` is no longer
-  drawn, as in browsers. Hidden text keeps its space, and text that is not
-  displayed takes none. Both were drawn like any other text (#598).
-- `rgb()` and `hsl()` colors are now read in the CSS Color 4 syntax, such as
-  `rgb(255 0 0 / 50%)`, with an alpha in percent, and with or without the `a` of
-  `rgba()`. Such a color could not be read, so the shape was not painted with it (#599).
-- A `<rect>`, `<circle>` or `<ellipse>` with a negative size is now not drawn, as
-  in browsers, with a warning, and a `<clipPath>` with only such shapes clips
-  everything away. It was drawn. A negative `rx` or `ry` of a `<rect>` or an
-  `<ellipse>` is now ignored, as if it was missing (#600).
-- An element with both `href` and `xlink:href` now uses `href`, as SVG 2 says and
-  browsers do. `xlink:href` was used, so a `<use>`, an `<image>`, a `<textPath>`
-  or a gradient with both could show the old target (#601).
-- A child of a `<switch>` with an empty `requiredExtensions` or `systemLanguage`
-  is now skipped, as the SVG spec says and browsers do. It was drawn instead of
-  the child after it (#602).
-- An invalid `font-size`, such as `font-size="abc"` or `"12 px"`, is now ignored
-  with a warning, and the size of the parent is used, as in browsers. It raised
-  `ValueError`, so one such value in a text, in an ancestor of a text or in the
-  root `<svg>` made the whole file fail (#604).
-- A rule of a style sheet with an invalid selector, such as `svg|rect` with an
-  undefined namespace prefix, or one that cannot be parsed is now skipped with a
-  warning, as in browsers, and the other rules still apply. Such a rule raised
-  `SelectorError` or `AttributeError`, so it made the whole file fail (#606).
-- A `<polygon>` or a `<polyline>` with a value in `points` that is not a number,
-  such as `points="10 20 30 40 abc 50 60"`, is now drawn up to that value, as in
-  browsers, with a warning. It raised `ValueError`, so the whole file failed (#607).
-- `!important` is now honoured in CSS, as in browsers. It was ignored, so the last
-  declaration of a property won, and the `style` attribute always won over a style
-  sheet. An important declaration is no longer replaced by a later one that is not
-  important, and an important rule of a style sheet wins over the `style` attribute (#603).
-- CSS property names are now read in any case, as in browsers, in a `style`
-  attribute and in a style sheet. `style="FILL: red"` was ignored. The names of
-  custom properties, such as `--Color`, still depend on their case (#605).
-- An `<image>` with invalid data in its `data:` URI, which is not base64 or not a
-  PNG or JPEG image, is now ignored with a warning. It made the conversion of the
-  whole file fail with an exception (#608).
-- A percentage in `r`, `rx`, `ry` and `stroke-width` is now a part of the viewport, as in
-  browsers: `r` and `stroke-width` of the normalized diagonal, `rx` of the width and
-  `ry` of the height. The number was used as it was, so `r="10%"` was a radius of 10 (#609).
-- A radius of `auto` on an `<ellipse>` now takes the value of the other radius, as in
-  browsers. It was read as 0, so the ellipse was not visible (#612).
-- The keywords of `fill-rule`, `clip-rule`, `stroke-linecap` and `stroke-linejoin` are
-  now read in any case, as in browsers. `stroke-linejoin="ROUND"` was ignored (#611).
-- An unknown `fill-rule` keyword is now ignored, as in CSS, so the shape is filled
-  non-zero. It was filled even-odd (#611).
-- A negative `stroke-width` is now ignored, as in browsers: the value of the nearest
-  ancestor with a valid one, or 1, is used. It was kept as it was, and PDF does not
-  allow a negative line width (#610).
-- Several numbers in an attribute that takes one length, such as `<rect width="1 2">`
-  or `<circle cx="1,2">`, are now ignored, as in browsers. They made the whole
-  conversion fail with a `TypeError` or an `AttributeError` (#613).
-- An invalid `startOffset` on a `<textPath>`, such as `startOffset="x"`, is now
-  ignored, as in browsers. It made the whole conversion fail with a `ValueError` (#614).
-- A `<clipPath>` with many shapes, or one referenced by many elements, no longer takes
-  quadratic time: the shapes were combined by rebuilding the lists for every shape, and the
-  clipping path was built again for every element referring to it. A 218 KB file with 8000
-  shapes took about a minute, and 200 references to a 500-shape `<clipPath>` took 50 seconds.
-  They now take about a second (#617).
-- A `<rect>` with only one radius, larger than half of its width or height, now has
-  its radii limited after the missing one is copied from the other. `rx="100"` on a
-  80 by 40 rect gave a radius of 40 by 100, which drew a distorted shape instead of
-  rounded ends as in browsers (#619).
-- A path with a character that is not part of a number, such as `d="M10 10 L90 10 X 10 90z"`,
-  is now drawn up to that character, as in browsers. The character was skipped and the
-  rest of the path was drawn, so the path got a shape that no browser shows (#621).
-- A `fill` or `stroke` that is not a color, such as `fill="foo"`, is now ignored as in
-  browsers: the shape takes the value it would inherit, or the default. It was not
-  painted at all, so `fill="foo"` drew nothing instead of black (#620).
-- A path with very many subpaths is now converted in linear time. Closing the
-  subpaths for the fill took a list insert for each one, so a 1 MB file of 256,000
-  `m` commands took 18 s, and now it takes 1 s (#623).
-- The budget of `<use>` expansions now counts the size of the cloned elements as well
-  as their number: an element costs 1, plus 1 for every 100 characters of its
-  attributes and text. A few hundred uses of an element with a very long `d` or
-  `points` copied and converted gigabytes of data (2000 uses of a path of 20,000
-  points: 5 minutes and 4.4 GB), and now the expansion stops after about 1 s (#625).
-- Many `<textPath>` elements that follow the same `<path>` now convert and sample it
-  once, not once for each reference. 200 references to a path of 2000 points took
-  1.7 s, and now take 0.09 s (#624).
-- A `<polyline>` and a `<line>` inside a `<clipPath>` are now handled, as in browsers.
-  A `<polyline>` clips to its area, closed implicitly, with or without a fill, and a
-  `<line>` has no area, so a `<clipPath>` with only lines clips everything away. They
-  were ignored, so the element was not clipped at all. A `<text>` in a `<clipPath>` is
-  still not supported (#579).
-- A CSS custom property that many elements reference with `var()` is now resolved once
-  per document, not at every reference, so a long value is no longer costly. A value
-  that is invalid because one element used up its replacements is not kept, so the
-  elements that come later still resolve it (#580).
-- A `<rect>` with two different corner radii, such as `rx="40" ry="10"`, now has
-  corners with both radii in a PDF, as in browsers. The PDF renderer of ReportLab
-  draws a rounded `Rect` with `rx` for both radii, so the corners were circles of
-  radius `rx`. Such a rect is now converted to a path; a rect with equal radii is
-  still a `Rect` (#627).
-- An `<image>` that refers to an image file and has no `width` or no `height` now
-  takes the missing size from the file, as one with a `data:` URI does since #483 and
-  as in browsers. The conversion failed with `AttributeError`, because the size was
-  read from the path of the file (#628).
-- A raster `<image>` is now fitted into its `width` and `height` as its
-  `preserveAspectRatio` says, by default centered and as large as it fits without
-  being distorted, as in browsers. It was stretched to fill them, so a photo in a
-  square `<image>` was squashed. With `slice` it fills them and what is outside is
-  cut off, and `none` stretches it as before (#629).
-- An invalid `baseline-shift`, such as `baseline-shift="x"`, `"nan"` or `"1e999"`, is
-  now ignored, as in browsers. It made the whole conversion fail with a `ValueError`
-  or an `OverflowError`. The keywords `sub`, `super` and `baseline` are now accepted
-  in any case, as in `baseline-shift="SUB"` (#615).
-- The `fill-opacity` and `opacity` of a `<text>` or `<tspan>` are now applied, as in
-  browsers. A string has no `fillOpacity`, so the value was dropped and the text was
-  always opaque. A value that is not finite, such as `fill-opacity="nan"`, is ignored
-  (#622).
-- The content of a `<symbol>` is now clipped to the viewport of the `<use>` that
-  draws it, as in browsers, unless the `overflow` of the symbol is `visible` or `auto`.
-  What was outside of the viewBox was drawn over the rest of the page (#626).
-- A length or number that is not finite (`nan`, `inf`, `1e999`) is now ignored, as in
-  browsers, through one helper used wherever lengths and numbers are converted. It made
-  the drawing fail with a `ValueError` or an `OverflowError` in `font-size`,
-  `stroke-width`, `points`, `startOffset` and the size of a shape. A list of numbers in
-  a `font-size` or in a `stroke-dashoffset` (`stroke-dashoffset="1 2"` with a
-  `stroke-dasharray`, which raised a `TypeError`) is now ignored in the same way (#632).
-- The rules of a `<style>` for the root `<svg>`, such as `svg { fill: red }`,
-  `:root { --color: red }` or `svg { font-size: 20px }`, are now applied, as in
-  browsers. They were ignored, because the root element was read before the rules
-  were added, so what it sets was missing for all the elements in it (#634).
-- The `paint-order` property is now supported for shapes, as an attribute, in `style`
-  attributes and in `<style>` rules, and it is inherited. With `paint-order="stroke"`
-  the stroke is painted under the fill, as in browsers, where the stroke was always
-  painted over the fill, so the fill did not cover the inner half of a wide stroke.
-  The `markers` keyword is accepted but has no effect, and the property has none on
-  a shape with a gradient fill, nor on text, whose stroke is not drawn (#636).
-- A `<use>` of a `<symbol>` without a `width` or a `height` now takes them from the
-  `<symbol>`, as in browsers (SVG 2), and only then is 100% of the parent viewport.
-  The size of the `<symbol>` was ignored, so a `<symbol width="10" height="10">` was
-  drawn as large as the whole page (#635).
-- The `clip-path` of a `<clipPath>` is now applied, as in browsers: an element is
-  clipped by the `<clipPath>` it refers to and by the one that this refers to. It was
-  ignored, so the element was clipped by the first one only. A `<clipPath>` that
-  refers to itself, directly or through others, is not followed again, and a chain is
-  followed up to `MAX_CLIP_PATH_CHAIN` (32) links, the rest being ignored with a
-  warning, as a reference to a missing id is (#633).
-- The `transform-origin` of an element is now applied, as an attribute and in `style`,
-  as in browsers: its `transform` is made around that point. It was ignored, so a
-  `transform="rotate(45)" transform-origin="50 50"` turned the element around the
-  origin of the user space. The origin is in the user space of the element, with
-  lengths, percentages of the viewport and the keywords `left`, `center`, `right`,
-  `top` and `bottom`. An invalid origin, or a `transform-box` other than `view-box`,
-  leaves the transform as it was (#638).
-- The units of the CSS `transform` property are now read, as in browsers: `px` for
-  lengths and `deg`, `grad`, `rad` and `turn` for angles. A `style="transform:
-  rotate(45deg)"` or `translate(30px, 40px)` could not be parsed, so the element
-  was drawn without its transform (#637).
-- `currentColor` now reads the `color` property of the element itself, as in browsers.
-  Only the ancestors were read, so `<rect color="blue" fill="currentColor"/>` was
-  painted black or with the color of its group (#639).
-- A numeric `font-weight` of `600` or more, such as `font-weight="700"`, and
-  `bolder` are drawn with the bold face, as in browsers. They were drawn with the
-  regular one. A font registered for the numeric weight itself is still used (#641).
-- Spaces on both sides of a `<tspan>` boundary, as in `a <tspan> b</tspan>`, are
-  drawn as one space, as in browsers, and a space before the first character of a
-  `<text>` is dropped when it is inside a `<tspan>` (#642).
-- A nested `<svg>` without `width` or `height` is now as large as its parent viewport,
-  as in browsers. The missing size was 0, so a percentage in it was 0 as well, and a
-  `<rect width="100%" height="100%">` in such a `<svg>` was not drawn (#643).
-- A child of a `<clipPath>` with `display="none"` or `visibility="hidden"` no longer
-  adds to the clipping path, as in browsers. It clipped like a visible one, so the
-  element showed where it should not (#644).
-- A `viewBox` with a width or height of 0 now disables the rendering of its content,
-  as in browsers, where it was drawn without the `viewBox`. A `viewBox` with a
-  negative width or height is now ignored (#646).
-- The `transform` of a `<clipPath>` is now applied to its shapes, as in browsers. It
-  was ignored, so the element was clipped at the wrong place or size (#645).
-- A `stroke` that refers to a gradient with one stop, such as an Inkscape swatch, is
-  now painted in the color of the stop. The shape had no stroke (#648).
-- A `text` split by a `<tspan>` with `text-anchor="middle"` or `"end"` is now aligned
-  as a whole, as in browsers. Each part was aligned on its own, so the parts were
-  moved apart or over each other (#647).
+- **Invalid input no longer fails the whole file.** Each of these raised an exception, or
+  dropped the whole shape, and is now ignored or drawn as far as it is valid, with a
+  warning, as in browsers: numbers separated only by a sign or a point, as in
+  `points="10-10 90-10"` (#587); a transform that cannot be inverted, such as `scale(0)`
+  (#588); a path without a moveto, with an incomplete command, or with a character that
+  is not part of a number (#593, #596, #621); an odd number of `points`, or a value in
+  them that is not a number (#595, #607); an invalid length such as `width="abc"`, or
+  several numbers in an attribute that takes one (#597, #613); a length that is not
+  finite, `nan`, `inf`, `1e999`, or a list in `font-size` or `stroke-dashoffset` (#632);
+  an invalid `font-size`, `baseline-shift` or `startOffset` (#604, #615, #614); a
+  negative `font-size`, `stroke-width`, size, `rx` or `ry` (#640, #610, #600); a `fill`
+  or `stroke` that is not a color (#620); a style rule with an invalid selector (#606);
+  invalid data in a `data:` URI image (#608).
+- **Paths and shapes.** A command after `z` starts at the start of the closed subpath
+  (#589). An `<ellipse>` with one radius, or `auto`, is a circle (#592, #612). The radii
+  of a `<rect>` are limited after the missing one is copied (#619), and two different
+  radii now show in a PDF (#627). Percentages in `r`, `rx`, `ry` and `stroke-width` are
+  a part of the viewport (#609). The keywords of `fill-rule`, `clip-rule`,
+  `stroke-linecap` and `stroke-linejoin` are read in any case, and an unknown
+  `fill-rule` is ignored (#611).
+- **Paint and gradients.** A gradient that refers with `href` to one that refers to
+  another takes the whole chain (#578), and its percentages follow its units (#577). A
+  gradient fill gets the `fill-opacity` and `opacity` of its shape (#585); a stop's
+  `stop-opacity` can be a percentage or `!important` (#590). A paint with a fallback,
+  `url(#a) blue`, is read (#591). A `stroke` that refers to a gradient with one stop is
+  painted in its color (#648). `stroke="currentColor"` is black when no `color` is set
+  (#584), and `currentColor` reads the `color` of the element itself (#639).
+- **Viewports, `<svg>`, `<symbol>` and `<use>`.** The `x` and `y` of the `viewBox` of a
+  nested `<svg>` are applied (#581), and what is outside its viewport is not drawn
+  (#582). A nested `<svg>` without a size is as large as its parent viewport (#643). A
+  `viewBox` with a zero width or height disables the rendering of its content, and a
+  negative one is ignored (#646). A `<use>` of an `<svg>` replaces its size (#594). A
+  `<symbol>` is clipped to the viewport of its `<use>` (#626) and a `<use>` without a size
+  takes the one of the `<symbol>` (#635).
+- **`<clipPath>`.** `clipPathUnits="objectBoundingBox"` is stretched to the box of the
+  element (#576), and a hidden child adds nothing to the clip (#644).
+- **Text.** Hidden `<tspan>` text is not drawn (#598). `fill-opacity` and `opacity` of
+  text apply (#622). A numeric `font-weight` of 600 or more, and `bolder`, use the bold
+  face (#641). Spaces collapse across `<tspan>` boundaries (#642). `text-anchor` aligns
+  text split by a `<tspan>` as a whole (#647).
+- **Images.** An `<image>` that refers to a file takes its missing size from the file
+  (#628) and is fitted by its `preserveAspectRatio`, centered by default, instead of
+  being stretched (#629).
+- **CSS and structure.** The rules of a `<style>` for the root `<svg>` are applied (#634).
+  `href` wins over `xlink:href` (#601). A `<switch>` child with an empty
+  `requiredExtensions` or `systemLanguage` is skipped (#602). A CSS custom property used
+  by many `var()` is resolved once per document (#580).
 
 ## 2.5.0 (2026-11-27)
 
