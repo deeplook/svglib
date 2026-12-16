@@ -302,8 +302,8 @@
   as an `<svg>` that contains an `<image>` that refers to it, ended in
   `RecursionError`, and a few `<image>` elements that refer to each other, each
   level to the one before it twice, took time that doubled with every level, so
-  that 2 KB took hours (CWE-400, CWE-674, GHSA-cmj4-5g24-pp37, reported again as
-  GHSA-4fr5-v6hm-mwjg). A cycle is now skipped and an error is logged, and all
+  that 2 KB took hours (CWE-400, CWE-674, GHSA-cmj4-5g24-pp37, CVE-2026-137952,
+  reported again as GHSA-4fr5-v6hm-mwjg). A cycle is now skipped and an error is logged, and all
   `<image>` targets count against the same budgets as `<use>`
   (`MAX_USE_EXPANSIONS`, `MAX_USE_CLONED_ELEMENTS`). An `<image>` that refers to an
   element that is not defined yet is skipped too, and not an `AttributeError`.
@@ -548,7 +548,8 @@
 
 - Rendering an SVG could be made to take exponential time and memory through
   nested `<use>` elements, where each level references a group containing many
-  `<use>` elements of the previous level (CWE-400, GHSA-555j-qj3j-c8jv).
+  `<use>` elements of the previous level (CWE-400, GHSA-555j-qj3j-c8jv,
+  CVE-2026-132275).
   `renderUse()` now stops after `MAX_USE_EXPANSIONS` (10,000) expansions per
   document, logs one error and skips the remaining `<use>` elements. The budget
   is shared with the renderers of external SVG files, so referencing many
