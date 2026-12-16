@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Dropped support for Python 3.10, which reached its end of life in October
+  2026. svglib now requires Python 3.11 or newer. The reason is practical:
+  current releases of Pillow (13) and filelock (4.3), which fix security issues
+  in the development environment, no longer support Python 3.10, so the lock file
+  could not be kept at fixed versions for all supported Pythons. Python 3.10
+  users can stay on svglib 2.6.0.
+
 ## 2.6.0 (2026-12-16)
 
 This release closes several denial-of-service and code-execution reports, makes
