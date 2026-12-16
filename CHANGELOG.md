@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.6.0 (2026-12-16)
+
+This release closes several denial-of-service and code-execution reports, makes
+`svg2rlg()` survive invalid input that used to fail the whole file, and brings about
+sixty details of the drawing closer to what browsers do.
 
 This release closes several denial-of-service and code-execution reports, makes
 `svg2rlg()` survive invalid input that used to fail the whole file, and brings about
