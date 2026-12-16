@@ -22,6 +22,12 @@
   `MAX_SVGZ_BYTES` (16 MiB) and refused beyond that, like a file that cannot be
   parsed: the error is logged and `svg2rlg()` returns `None`. A plain SVG file is
   not limited. Set `svglib.svglib.MAX_SVGZ_BYTES` to change the limit (#631).
+- The limit of `MAX_SVGZ_BYTES` applied to a gzip file by its name, `.svgz`, and not by
+  its content, but libxml2 unpacks a gzip file whatever its name. A bomb saved as
+  `evil.svg`, or with no extension, was unpacked to any size when it was given to
+  `svg2rlg()` as a path, as was one that an SVG refers to with `<use>` or `<image>`
+  (CWE-400, CWE-409). A file that starts with the gzip magic bytes is now limited,
+  whatever its name (#651).
 
 ### Added
 

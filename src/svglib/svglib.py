@@ -4919,6 +4919,15 @@ def nudge_points(points: list[float]) -> None:
         points[0] *= 1.0000001
 
 
+def _is_gzip_file(path: str) -> bool:
+    """Tell whether a file starts with the magic bytes of a gzip file."""
+    try:
+        with open(path, "rb") as source:
+            return source.read(2) == b"\x1f\x8b"
+    except (OSError, ValueError):
+        return False
+
+
 def load_svg_file(path: SVGSource, resolve_entities: bool = False) -> Optional[Any]:
     """Load an SVG file and return the root lxml node.
 
@@ -4932,8 +4941,19 @@ def load_svg_file(path: SVGSource, resolve_entities: bool = False) -> Optional[A
     parser = etree.XMLParser(
         remove_comments=True, recover=True, resolve_entities=resolve_entities
     )
+    if isinstance(path, os.PathLike):
+        path = os.fspath(path)
     try:
-        doc = etree.parse(path, parser=parser)
+        if isinstance(path, str) and _is_gzip_file(path):
+            # libxml2 unpacks a gzip file whatever its name, so it is limited
+            # whatever its name, as a .svgz file is
+            with gzip.open(path, "rb") as source:
+                doc = etree.parse(
+                    cast(IO[bytes], _UnpackLimit(source, MAX_SVGZ_BYTES)),
+                    parser=parser,
+                )
+        else:
+            doc = etree.parse(path, parser=parser)
         svg_root = doc.getroot()
     except Exception as exc:
         logger.error("Failed to load input file! (%s)", exc)
