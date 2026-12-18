@@ -44,8 +44,8 @@ sixty details of the drawing closer to what browsers do.
   that cannot be parsed: the error is logged and `svg2rlg()` returns `None`. A `.svgz`
   file, a `gzip.GzipFile` and any file that starts with the gzip magic bytes, whatever
   its name, count, also when an SVG refers to it with `<use>` or `<image>`. A plain
-  SVG file is not limited (CWE-400, CWE-409, GHSA-3hwf-v7mg-hmhh, GHSA-rvww-476q-j8fq, #631, #651). Thanks
-  to @nicholaswilliamsons09 and @arpitjain099 for the reports.
+  SVG file is not limited (CWE-400, CWE-409, GHSA-3hwf-v7mg-hmhh, GHSA-rvww-476q-j8fq,
+  #631, #651). Thanks to @nicholaswilliamsons09 and @arpitjain099 for the reports.
 - An `<image>` that refers to a file by its path, such as `href="avatar.png"`, was opened
   by Pillow with the decoder chosen from the bytes of the file, so an EPS file with any
   name made it run Ghostscript, where that is installed (CWE-20, CWE-94). Such an image
