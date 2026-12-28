@@ -410,6 +410,7 @@
     "_is_hidden_in_clip_path",
     "_is_shape_in_error",
     "_overflows",
+    "_overflows_viewport",
     "_parse_view_box",
     "_percents_of_viewport",
     "_render_svg_in_image",
@@ -581,6 +582,9 @@
    ],
    "members": [],
    "what": "class()"
+  },
+  "_bounds_of": {
+   "what": "callable(POSITIONAL_OR_KEYWORD:shape)"
   },
   "_clear_fill": {
    "what": "callable(POSITIONAL_OR_KEYWORD:item)"
