@@ -974,6 +974,41 @@ class TestAttrConverter:
         # an odd number of values is repeated once
         assert converter.convertDashArray("1,2,3") == [1, 2, 3, 1, 2, 3]
 
+    def test_dasharray_of_a_group_is_parsed_once(self, monkeypatch):
+        """Each child of a group with a long dasharray used to parse it again."""
+        calls = []
+        parse = svglib.Svg2RlgAttributeConverter.convertLengthList
+
+        def counting(self, svgAttr):
+            calls.append(svgAttr)
+            return parse(self, svgAttr)
+
+        monkeypatch.setattr(
+            svglib.Svg2RlgAttributeConverter, "convertLengthList", counting
+        )
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<g stroke="red" stroke-dasharray="1 2 3">'
+            + '<rect width="1" height="1"/>' * 50
+            + "</g></svg>"
+        )
+        arrays = [
+            shape.strokeDashArray
+            for shape in drawing.contents[0].contents[0].contents
+            if getattr(shape, "strokeDashArray", None)
+        ]
+        assert len(arrays) == 50
+        assert arrays[0] == [1, 2, 3, 1, 2, 3]
+        assert all(array is arrays[0] for array in arrays)
+        assert len(calls) == 1
+
+    def test_dasharray_in_rem_follows_the_root_font_size(self):
+        converter = svglib.Svg2RlgAttributeConverter()
+        converter.root_font_size = 10
+        assert converter.convertDashArray("1rem,1rem") == [10, 10]
+        converter.root_font_size = 20
+        assert converter.convertDashArray("1rem,1rem") == [20, 20]
+
     def test_dasharray_none_applies_cleanly(self):
         # stroke-dasharray="none" used to raise ValueError (swallowed), leaving
         # the shape's default; it should simply set no dashing.

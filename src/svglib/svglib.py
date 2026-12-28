@@ -421,9 +421,18 @@ class ClippingPath(Path):
         if copy_from:
             # The clipping path of the clip-path attribute is never changed, so it
             # is shared: copying a chain of them for every element is costly.
-            state = {k: v for k, v in copy_from.__dict__.items() if k != "outer"}
+            # The points and the operators are shared too: they are never changed
+            # after the clipping path is built, and copying them for every element
+            # that refers to it made a large clipping path cost memory and time
+            # in proportion to the number of elements.
+            shared = ("outer", "points", "operators")
+            state = {k: v for k, v in copy_from.__dict__.items() if k not in shared}
             self.__dict__.update(copy.deepcopy(state))
             self.outer = getattr(copy_from, "outer", None)
+            # (set in the dict: setting them checks every number in the list)
+            for name in ("points", "operators"):
+                if name in copy_from.__dict__:
+                    self.__dict__[name] = copy_from.__dict__[name]
         self.isClipPath = 1
 
     def getProperties(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
@@ -1025,6 +1034,7 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         super().__init__()
         self.color_converter = color_converter or self.identity_color_converter
         self._font_map = font_map or get_global_font_map()
+        self._dash_arrays: dict[Any, list[float]] = {}
 
     @staticmethod
     def identity_color_converter(c: Any) -> Any:
@@ -1461,15 +1471,23 @@ class Svg2RlgAttributeConverter(AttributeConverter):
         """
         if not svgAttr or svgAttr.strip() in ("none", ""):
             return []
+        # A group sets the same list for each of its children, which is the same
+        # list for all of them, as it is never changed: a long one is parsed and
+        # kept once, not for every shape.
+        key = (svgAttr, self.main_box, self.root_font_size)
+        cached = self._dash_arrays.get(key)
+        if cached is not None:
+            return cached
         values = self.convertLengthList(svgAttr)
         # convertLengthList can nest a list when a value itself held a list.
         flat: list[float] = []
         for v in values:
             flat.extend(v if isinstance(v, list) else [v])
         if any(v < 0 for v in flat) or sum(flat) == 0:
-            return []
-        if len(flat) % 2 == 1:
+            flat = []
+        elif len(flat) % 2 == 1:
             flat = flat * 2
+        self._dash_arrays[key] = flat
         return flat
 
     def convertStrokeWidth(self, svgAttr: str) -> Union[float, list[float]]:
@@ -1982,6 +2000,8 @@ class SvgRenderer:
             defaultdict(list)
         )
         self._external_svgs: dict[str, ExternalSVG] = {}
+        # whether the image file at a path can be read, by path
+        self._checked_images: dict[str, bool] = {}
         self._use_expansions = _UseExpansionCounter()
         self._clip_paths: dict[tuple[str, int], Optional[Any]] = {}
         # the ids of the <clipPath> being built, and how many links deep the build is
@@ -3013,16 +3033,23 @@ class SvgRenderer:
                             ext_svg.root_node
                         )
             else:
-                # A raster image path
-                try:
-                    # Refuse the formats that are not raster images, such as EPS,
-                    # before ReportLab opens the file with any decoder
-                    with PILImage.open(path, formats=_file_image_formats()):
-                        pass
-                    # This will catch invalid images
-                    PDFImage(path, 0, 0)
-                except (OSError, PILImage.DecompressionBombError):
-                    logger.error("Unable to read the image %s. Skipping...", path)
+                # A raster image path. The file is read and decoded to check it,
+                # which takes long for a large image, so it is checked once: an
+                # image that many <use> elements bring in is not decoded for each.
+                if path not in self._checked_images:
+                    try:
+                        # Refuse the formats that are not raster images, such as
+                        # EPS, before ReportLab opens the file with any decoder
+                        with PILImage.open(path, formats=_file_image_formats()):
+                            pass
+                        # This will catch invalid images
+                        PDFImage(path, 0, 0)
+                        self._checked_images[path] = True
+                    except (OSError, PILImage.DecompressionBombError):
+                        self._checked_images[path] = False
+                        logger.error("Unable to read the image %s. Skipping...", path)
+                        return None
+                elif not self._checked_images[path]:
                     return None
                 return path
 

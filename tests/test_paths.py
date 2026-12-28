@@ -723,6 +723,47 @@ class TestPaths:
         assert clipping.points == [0, 0]
         assert clipping.operators == [_MOVETO, _CLOSEPATH]
 
+    def test_elements_with_the_same_clip_path_share_its_points(self):
+        """A large clip path is not copied for each element that refers to it."""
+        drawing = drawing_from_svg(
+            """
+            <svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+                <clipPath id="c"><path d="M0 0h10v10h-10z"/></clipPath>
+                <rect width="5" height="5" clip-path="url(#c)"/>
+                <rect width="6" height="6" clip-path="url(#c)"/>
+                <rect width="7" height="7" clip-path="url(#c)"/>
+            </svg>
+            """
+        )
+        clippings = self.find_all_clippings(drawing)
+        assert len(clippings) == 3
+        assert clippings[0] is not clippings[1]
+        assert clippings[0].points is clippings[1].points is clippings[2].points
+        assert clippings[0].operators is clippings[1].operators
+        assert clippings[0].points == [0, 0, 10, 0, 10, 10, 0, 10]
+
+    def test_clip_path_of_many_elements_takes_little_time(self):
+        """2000 elements with a clip path of 8000 segments took ten seconds.
+
+        Each copied and checked the 16,000 numbers of the points. The limit is far
+        above the time it takes now (under a second).
+        """
+        import time
+
+        start = time.perf_counter()
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<style>rect{clip-path:url(#c)}</style><clipPath id="c">'
+            '<path d="M0 0'
+            + "h1" * 8000
+            + 'z"/></clipPath>'
+            + '<rect width="1" height="1"/>' * 2000
+            + "</svg>"
+        )
+        elapsed = time.perf_counter() - start
+        assert len(self.find_all_clippings(drawing)) == 2000
+        assert elapsed < 30
+
     def find_all_clippings(self, item):
         if isinstance(item, ClippingPath):
             return [item]
@@ -1120,9 +1161,9 @@ def test_clip_path_is_built_once_for_all_references(monkeypatch):
     clips = clippings(20)
     assert len(calls) == calls_for_one
     assert len(clips) == 20
-    # Each element gets its own clipping path
+    # Each element gets its own clipping path, which shares the points
     assert len({id(c) for c in clips}) == 20
-    assert len({id(c.points) for c in clips}) == 20
+    assert len({id(c.points) for c in clips}) == 1
     assert all(c.points == clips[0].points for c in clips)
 
 

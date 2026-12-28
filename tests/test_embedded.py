@@ -647,3 +647,40 @@ class TestFileImageFormats:
         PILImage.new("RGB", (20, 20), (255, 0, 0)).save(buffer, "PNG")
         drawing = self._convert(tmp_path, "big.png", buffer.getvalue())
         assert find_image_in_drawing(drawing) is None
+
+
+class TestImageFileChecks:
+    """An image file that many <use> elements bring in is checked once."""
+
+    @staticmethod
+    def _svg(tmp_path, name, uses):
+        doc = tmp_path / "doc.svg"
+        doc.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+            f'<defs><g id="g"><image href="{name}" width="10" height="10"/></g></defs>'
+            + '<use href="#g"/>' * uses
+            + "</svg>"
+        )
+        return doc
+
+    def test_image_is_decoded_once_for_many_uses(self, tmp_path, monkeypatch):
+        PILImage.new("RGB", (40, 20), (255, 0, 0)).save(tmp_path / "pic.png")
+        decoded = []
+        pdf_image = svglib_module.PDFImage
+
+        def counting(path, *args, **kwargs):
+            decoded.append(path)
+            return pdf_image(path, *args, **kwargs)
+
+        monkeypatch.setattr(svglib_module, "PDFImage", counting)
+        drawing = svg2rlg(str(self._svg(tmp_path, "pic.png", 30)))
+        assert find_image_in_drawing(drawing) is not None
+        assert len(decoded) == 1
+
+    def test_unreadable_image_is_skipped_and_reported_once(self, tmp_path, caplog):
+        (tmp_path / "bad.png").write_bytes(b"not an image")
+        with caplog.at_level("ERROR", logger="svglib.svglib"):
+            drawing = svg2rlg(str(self._svg(tmp_path, "bad.png", 5)))
+        assert drawing is not None
+        assert find_image_in_drawing(drawing) is None
+        assert len([r for r in caplog.records if "Unable to read" in r.message]) == 1
