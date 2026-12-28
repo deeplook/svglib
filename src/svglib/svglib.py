@@ -452,7 +452,19 @@ def _transform_points(points: list[float], matrix: tuple[float, ...]) -> list[fl
     return result
 
 
-def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
+def _bounds_of(shape: Any) -> Optional[tuple[float, ...]]:
+    """Return the bounds (x0, y0, x1, y1) of a shape, or None if it has none.
+
+    A group without content, or with content that is not drawn, has no bounds, and
+    nor has a clip path without points.
+    """
+    try:
+        return cast(Optional[tuple[float, ...]], shape.getBounds())
+    except ValueError:
+        return None
+
+
+def _clip_to_bounds(clipping: Any, bounds: Optional[tuple[float, ...]]) -> Any:
     """Return the clipping path in user units, in the bounding box of its element.
 
     A clipping path in the units of the bounding box is stretched with the box:
@@ -461,8 +473,11 @@ def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
     """
     if not isinstance(clipping, _BoundingBoxClippingPath):
         return clipping
-    x0, y0, x1, y1 = bounds
-    width, height = x1 - x0, y1 - y0
+    if bounds is None:
+        width = height = x0 = y0 = 0.0
+    else:
+        x0, y0, x1, y1 = bounds
+        width, height = x1 - x0, y1 - y0
     if not width or not height:
         # an element without area has no bounding box and is not drawn
         nothing = ClippingPath()
@@ -480,7 +495,8 @@ def _clip_to_bounds(clipping: Any, bounds: tuple[float, ...]) -> Any:
 
 
 def _clip_items(
-    clipping: Any, get_bounds: Optional[Callable[[], tuple[float, ...]]] = None
+    clipping: Any,
+    get_bounds: Optional[Callable[[], Optional[tuple[float, ...]]]] = None,
 ) -> list[Any]:
     """Return the clipping paths to apply to an element, the outer one first.
 
@@ -3181,7 +3197,7 @@ class SvgRenderer:
                 not outermost
                 and group.contents
                 and self._clips_overflow(node)
-                and self._overflows(group.getBounds(), (x or 0, y or 0, width, height))
+                and self._overflows_viewport(group, (x or 0, y or 0, width, height))
             ):
                 # What is outside of the viewport is not drawn, as in browsers; a
                 # drawing that fits in it is left as it is
@@ -3197,6 +3213,16 @@ class SvgRenderer:
                 return clipped
 
         return group
+
+    @classmethod
+    def _overflows_viewport(
+        cls, group: Group, viewport: tuple[float, float, float, float]
+    ) -> bool:
+        """Tell whether a group goes out of a viewport; with no bounds, it does not."""
+        bounds = _bounds_of(group)
+        return bounds is not None and cls._overflows(
+            cast(tuple[float, float, float, float], bounds), viewport
+        )
 
     @staticmethod
     def _overflows(
@@ -3239,7 +3265,7 @@ class SvgRenderer:
             self.renderNode(child, parent=gr)
         if clipping:
             if gr.contents:
-                gr.contents[0:0] = _clip_items(clipping, gr.getBounds)
+                gr.contents[0:0] = _clip_items(clipping, lambda: _bounds_of(gr))
             else:
                 gr.contents.insert(0, clipping)
 
