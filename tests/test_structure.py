@@ -700,3 +700,40 @@ def test_non_invertible_transform_is_not_rendered(content, transform):
     # only the second rect is drawn
     assert drawing.getBounds() == pytest.approx((15, 52.5, 22.5, 60))
     assert renderPDF.drawToString(drawing).startswith(b"%PDF")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("<g/>", id="empty group"),
+        pytest.param("<g><g/></g>", id="nested empty groups"),
+        pytest.param('<g><rect width="5" height="5" display="none"/></g>', id="hidden"),
+        pytest.param(
+            '<g><rect width="5" height="5" visibility="hidden"/></g>', id="invisible"
+        ),
+    ],
+)
+def test_nested_svg_without_visible_content_is_converted(content):
+    """A group with nothing to draw has no bounds, and svg2rlg() raised TypeError."""
+    drawing = drawing_from_svg(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        f'<svg width="50" height="50">{content}</svg>'
+        '<rect x="20" y="20" width="10" height="10"/></svg>'
+    )
+    assert drawing is not None
+    assert drawing.getBounds() == pytest.approx((15, 52.5, 22.5, 60))
+    assert renderPDF.drawToString(drawing).startswith(b"%PDF")
+
+
+@pytest.mark.parametrize("content", ["<g/>", "<g><g/></g>"])
+def test_clip_path_in_bounding_box_units_of_a_group_without_content(content):
+    """The bounding box of a group with no content is none, which is no area."""
+    drawing = drawing_from_svg(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">'
+        '<clipPath id="c" clipPathUnits="objectBoundingBox">'
+        '<rect width="1" height="1"/></clipPath>'
+        f'<g clip-path="url(#c)">{content}</g>'
+        '<rect x="20" y="20" width="10" height="10"/></svg>'
+    )
+    assert drawing is not None
+    assert renderPDF.drawToString(drawing).startswith(b"%PDF")

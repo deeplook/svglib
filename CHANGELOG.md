@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `svg2rlg()` raised `TypeError` for a nested `<svg>` whose content has no bounds,
+  such as only empty groups or groups of hidden elements, and for a group of such
+  groups with a clip path in `objectBoundingBox` units. 2.5.0 converted these files
+  (#663, regression of #576 and #582).
+
 ### Changed
 
 - Dropped support for Python 3.10, which reached its end of life in October
