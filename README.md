@@ -86,6 +86,7 @@ drawing = svglib.svg2rlg("upload.svg", external_reference_root="/srv/uploads")
 | `MAX_USE_CLONED_ELEMENTS` | 20,000 | Cost of the elements cloned by those expansions. An element costs 1, plus 1 for every `USE_CHARS_PER_COST` characters of its attributes and text. |
 | `USE_CHARS_PER_COST` | 100 | See above. |
 | `MAX_CLIP_PATH_CHAIN` | 32 | Number of links followed in a chain of `<clipPath>` elements that refer to each other. A link past the limit is ignored with a warning. |
+| `MAX_GRADIENT_CHAIN` | 32 | Number of links followed in a chain of gradients that refer to each other with `href`. A link past the limit is ignored with a warning. |
 | `FILE_IMAGE_FORMATS` | PNG, JPEG, GIF, BMP, DIB, TIFF, WebP, AVIF, ICO, CUR, PPM, TGA, PCX, JPEG 2000 | Raster formats that Pillow may decode for an `<image>` that refers to a file by its path. Any other file is skipped, so an EPS file named `avatar.png` does not run Ghostscript. A format of a Pillow plugin, such as HEIC with `pillow-heif`, can be added to this tuple. |
 | `DATA_URI_IMAGE_FORMATS` | PNG, JPEG | The same for an image embedded as a `data:` URI. |
 

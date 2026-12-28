@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Security
+
+- A chain of gradients that refer to each other with `href` took time quadratic in
+  its length when many shapes were painted with it: every shape followed the whole
+  chain again, so 4000 gradients and 4000 shapes (350 KB, or 22 KB as `.svgz`) took 14 s
+  and larger files minutes. A gradient is resolved once now, and a chain is followed up
+  to `MAX_GRADIENT_CHAIN` (32) links, the rest is ignored with a warning (CWE-400,
+  CWE-407, #661).
+- The text after a child element of a `<use>` target was not counted in the cost of
+  cloning it, so a 320 KB SVG could take 1 GB of memory without reaching
+  `MAX_USE_CLONED_ELEMENTS`. It is counted like the text inside an element now
+  (CWE-400, CWE-770, #661).
+- A `url(#...)` with a long run of spaces in a `fill`, `stroke` or `clip-path`
+  attribute took time quadratic in its length: 40 KB took 2 s and 1 MB over an hour.
+  It is matched in linear time now (CWE-1333, CWE-400, #661).
+
 ### Fixed
 
 - `svg2rlg()` raised `TypeError` for a nested `<svg>` whose content has no bounds,

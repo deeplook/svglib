@@ -308,6 +308,10 @@ USE_CHARS_PER_COST = 100
 # refers to the next. A link past the limit is ignored with a warning. The chain is
 # built with a call per link and is copied for every element that refers to it.
 MAX_CLIP_PATH_CHAIN = 32
+# Max number of links followed in a chain of gradients, each with an href to the
+# next. A link past the limit is ignored with a warning. A gradient is resolved once
+# per id, but the chain is walked for each id, so its length bounds the work.
+MAX_GRADIENT_CHAIN = 32
 
 logger = logging.getLogger(__name__)
 
@@ -1598,7 +1602,8 @@ def _clone_cost(element: Any) -> int:
     """Return the cost of cloning an element and its descendants."""
     cost = 0
     for item in element.iter():
-        size = len(item.text or "")
+        # Text after a child element is the tail of that child, copied with it
+        size = len(item.text or "") + len(item.tail or "")
         for name, value in item.attrib.items():
             size += len(name) + len(value)
         cost += 1 + size // USE_CHARS_PER_COST
@@ -1696,7 +1701,16 @@ _URL_FALLBACK_RE = re.compile(
 )
 
 # Match values: url(#name), url('#name'), url("#name"), url( "#name" )
-_GRADIENT_URL_RE = re.compile(r"""url\(\s*(['"]?)#([^'"]+?)\1\s*\)""")
+# The unquoted name ends with a character that is not a space, so that the space
+# before the parenthesis is not matched twice, which took quadratic time.
+_GRADIENT_URL_RE = re.compile(
+    r"""url\(\s*(?:(['"])#([^'"]+)\1|#([^'"]*[^'"\s]))\s*\)"""
+)
+
+
+def _url_fragment(match: "re.Match[str]") -> str:
+    """Return the id that a match of _GRADIENT_URL_RE refers to."""
+    return cast(str, match.group(2) or match.group(3))
 
 
 def _shape_to_pdf_path(canvas: Any, shape: Any) -> Any:
@@ -1962,6 +1976,8 @@ class SvgRenderer:
         # Shapes such as <textPath> refer to other nodes by their ID.
         self.shape_converter.definitions = self.definitions
         self.gradient_defs: dict[str, _GradientDef] = {}
+        # the gradients with the values of the gradients they refer to, by id
+        self._merged_gradients: dict[str, Optional[_GradientDef]] = {}
         self.waiting_use_nodes: dict[str, list[tuple[NodeTracker, Optional[Group]]]] = (
             defaultdict(list)
         )
@@ -2165,7 +2181,7 @@ class SvgRenderer:
                     m = _GRADIENT_URL_RE.fullmatch(reference)
                 self._apply_solid_stroke(node, item)
                 if m:
-                    grad_id = m.group(2)
+                    grad_id = _url_fragment(m)
                     grad_def = self._resolve_gradient(grad_id)
                     if grad_def is not None:
                         # the gradient replaces a fallback color
@@ -2317,6 +2333,7 @@ class SvgRenderer:
         grad_def["percents"] = percents
 
         self.gradient_defs[grad_id] = grad_def
+        self._merged_gradients.clear()
 
     def _apply_solid_stroke(self, node: NodeTracker, item: Any) -> None:
         """Paint the stroke of a shape that refers to a gradient with one stop.
@@ -2329,7 +2346,7 @@ class SvgRenderer:
         match = _GRADIENT_URL_RE.fullmatch(fallback.group(1) if fallback else value)
         if not match:
             return
-        grad_def = self._resolve_gradient(match.group(2))
+        grad_def = self._resolve_gradient(_url_fragment(match))
         if grad_def is None:
             return
         stops = grad_def.get("stops", [])
@@ -2338,11 +2355,28 @@ class SvgRenderer:
 
     def _resolve_gradient(self, grad_id: str) -> Optional[_GradientDef]:
         """Return a fully resolved gradient dict, following xlink:href chains."""
+        if grad_id not in self._merged_gradients:
+            self._merged_gradients[grad_id] = self._merge_gradient(grad_id)
+        result = self._merged_gradients[grad_id]
+        if result is not None and result.get("gradientUnits") == "userSpaceOnUse":
+            result = self._percents_of_viewport(result)
+        return result
+
+    def _merge_gradient(self, grad_id: str) -> Optional[_GradientDef]:
+        """Return a gradient with the values of the gradients it refers to."""
         visited: set[str] = set()
         result = self.gradient_defs.get(grad_id)
         while result is not None:
             href = result.get("href")
             if not href or href in visited:
+                break
+            if len(visited) >= MAX_GRADIENT_CHAIN:
+                logger.warning(
+                    "Ignoring the links of the gradient with id %s past %d: a chain "
+                    "of gradients is followed up to that many links",
+                    grad_id,
+                    MAX_GRADIENT_CHAIN,
+                )
                 break
             parent = self.gradient_defs.get(href)
             if parent is None:
@@ -2367,8 +2401,6 @@ class SvgRenderer:
             # The gradient that refers to the next one is the parent now
             merged["href"] = parent.get("href")
             result = cast(_GradientDef, merged)
-        if result is not None and result.get("gradientUnits") == "userSpaceOnUse":
-            result = self._percents_of_viewport(result)
         return result
 
     def _percents_of_viewport(self, grad_def: _GradientDef) -> _GradientDef:
@@ -2707,7 +2739,7 @@ class SvgRenderer:
         m = _GRADIENT_URL_RE.fullmatch(clip_path.strip())
         if not m:
             return None
-        ref = m.group(2)
+        ref = _url_fragment(m)
         if ref not in self.definitions:
             logger.warning("Unable to find a clipping path with id %s", ref)
             return None

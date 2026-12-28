@@ -1358,3 +1358,120 @@ class TestSolidGradientStroke:
             '<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>'
         )
         assert rect.strokeColor is None
+
+
+def _chained_gradients(length, users):
+    """An SVG with a chain of gradients and rects that fill with its first link."""
+    links = "".join(
+        f'<linearGradient id="g{i}" href="#g{i + 1}"/>' for i in range(length)
+    )
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><defs>'
+        + links
+        + f'<linearGradient id="g{length}"><stop offset="0" stop-color="red"/>'
+        + '<stop offset="1" stop-color="blue"/></linearGradient></defs>'
+        + '<rect width="10" height="10" fill="url(#g0)"/>' * users
+        + "</svg>"
+    )
+
+
+class TestGradientChains:
+    """A chain of gradients is followed up to a limit and resolved once."""
+
+    @staticmethod
+    def _stops(length):
+        from io import BytesIO
+
+        from svglib.svglib import SvgRenderer, load_svg_file
+
+        root = load_svg_file(BytesIO(_chained_gradients(length, 1).encode()))
+        renderer = SvgRenderer("")
+        renderer.render(root)
+        resolved = renderer._resolve_gradient("g0")
+        assert resolved is not None
+        return resolved["stops"]
+
+    def test_chain_up_to_the_limit_is_followed(self):
+        from svglib import svglib
+
+        assert len(self._stops(svglib.MAX_GRADIENT_CHAIN)) == 2
+
+    def test_link_past_the_limit_is_ignored_with_a_warning(self, caplog):
+        from svglib import svglib
+
+        with caplog.at_level("WARNING", logger="svglib.svglib"):
+            stops = self._stops(svglib.MAX_GRADIENT_CHAIN + 1)
+        assert stops == []
+        assert any("chain of gradients" in r.message for r in caplog.records)
+
+    def test_a_gradient_is_resolved_once_however_many_shapes_use_it(self, monkeypatch):
+        from svglib.svglib import SvgRenderer
+
+        calls = []
+        merge = SvgRenderer._merge_gradient
+
+        def counting(self, grad_id):
+            calls.append(grad_id)
+            return merge(self, grad_id)
+
+        monkeypatch.setattr(SvgRenderer, "_merge_gradient", counting)
+        drawing = drawing_from_svg(_chained_gradients(5, 300))
+        assert drawing is not None
+        assert calls == ["g0"]
+
+    def test_gradient_defined_after_its_first_use_is_still_found(self):
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+            '<rect width="5" height="5" fill="url(#g) green"/>'
+            '<linearGradient id="g"><stop offset="0" stop-color="red"/>'
+            '<stop offset="1" stop-color="blue"/></linearGradient>'
+            '<rect width="5" height="5" fill="url(#g)"/></svg>'
+        )
+        groups = TestGradients._find_groups(drawing)
+        assert len(groups) >= 2
+
+
+class TestUrlReference:
+    """The id in url(#id) is found with or without quotes and spaces."""
+
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            ("url(#a)", "a"),
+            ("url( #a )", "a"),
+            ("url(#a   )", "a"),
+            ("url('#a')", "a"),
+            ('url( "#a" )', "a"),
+            ("url(#a b)", "a b"),
+            ("url(#a)b)", "a)b"),
+            ("url(#)", None),
+            ("url(#   )", None),
+            ("url(a)", None),
+            ("url('#a)", None),
+            ("url(#'a')", None),
+        ],
+    )
+    def test_fragment(self, value, expected):
+        from svglib import svglib
+
+        match = svglib._GRADIENT_URL_RE.fullmatch(value)
+        if expected is None:
+            assert match is None
+        else:
+            assert match is not None
+            assert svglib._url_fragment(match) == expected
+
+    def test_long_run_of_spaces_takes_linear_time(self):
+        """Spaces in an unquoted id used to take time quadratic in their number.
+
+        40,000 of them took two seconds and a 1 MB file, which a small .svgz holds,
+        took over an hour. The limit is far above the time it takes now.
+        """
+        import time
+
+        from svglib import svglib
+
+        for value in ("url(#" + " " * 400_000 + "a)", "url(#" + " " * 400_000 + "a"):
+            start = time.perf_counter()
+            svglib._GRADIENT_URL_RE.fullmatch(value)
+            assert time.perf_counter() - start < 5
