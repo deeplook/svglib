@@ -17,6 +17,14 @@
 - A `url(#...)` with a long run of spaces in a `fill`, `stroke` or `clip-path`
   attribute took time quadratic in its length: 40 KB took 2 s and 1 MB over an hour.
   It is matched in linear time now (CWE-1333, CWE-400, #661).
+- A `<clipPath>` or a `stroke-dasharray` with many values that applies to many elements
+  was copied for each of them, so a 72 KB file with a clip path of 8000 segments and
+  2000 rects took 9 s and 400 MB, and 44 KB with a dasharray of 8000 values on 1000
+  rects 13 s and 340 MB. The points of a clipping path and the parsed dasharray are
+  shared now: 0.3 s and 60 MB, and 1 s and 40 MB (CWE-400, CWE-770, #662).
+- An image file that many `<use>` bring in was decoded for every one of them, so a
+  347-byte SVG with a 3000 x 3000 px PNG took 7 s and a 900-byte one hours. It is
+  checked once per file now (CWE-400, #662).
 
 ### Fixed
 
