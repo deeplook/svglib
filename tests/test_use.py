@@ -241,6 +241,28 @@ class TestUseNode:
         # g, rect, and a text of 250 characters (1 + 2)
         assert svglib._clone_cost(root) == 1 + 1 + 3
 
+    def test_use_clone_cost_counts_text_after_a_child_like_text_in_it(self):
+        """Text after a child element is its tail, and a clone copies it as well."""
+        text = "x" * 1000
+        inside = etree.fromstring("<g>" + text + "<desc/></g>")
+        after = etree.fromstring("<g><desc/>" + text + "</g>")
+        assert svglib._clone_cost(after) == svglib._clone_cost(inside) == 2 + 10
+
+    def test_use_of_an_element_with_long_tail_text_is_limited(self, monkeypatch):
+        monkeypatch.setattr(svglib, "MAX_USE_CLONED_ELEMENTS", 50)
+        drawing = drawing_from_svg(
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            'xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">'
+            '<defs><g id="t"><path d="M0 0h1"/>'
+            + "A" * 1000
+            + "</g></defs>"
+            + '<use xlink:href="#t"/>' * 40
+            + "</svg>"
+        )
+        # each clone costs 1 for the g and 1 + 10 for the path, so four fit in 50
+        # (a drawn path is two Path shapes: its fill and its stroke)
+        assert self._count_paths(drawing) == 4 * 2
+
     @staticmethod
     def _count_paths(shape: Any) -> int:
         return sum(
