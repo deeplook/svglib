@@ -12,29 +12,33 @@ with nested `<svg>` elements.
   chain again, so 4000 gradients and 4000 shapes (350 KB, or 22 KB as `.svgz`) took 14 s
   and larger files minutes. A gradient is resolved once now, and a chain is followed up
   to `MAX_GRADIENT_CHAIN` (32) links, the rest is ignored with a warning (CWE-400,
-  CWE-407, #661).
+  CWE-407, GHSA-v92r-3g94-49qc, #661). Thanks to @errnex (Restu Zuhur) and @stilwel for
+  the reports.
 - The text after a child element of a `<use>` target was not counted in the cost of
   cloning it, so a 320 KB SVG could take 1 GB of memory without reaching
   `MAX_USE_CLONED_ELEMENTS`. It is counted like the text inside an element now
-  (CWE-400, CWE-770, #661).
+  (CWE-400, CWE-770, GHSA-6jfr-fr46-7gxf, #661). Thanks to @inanna-malick for the report.
 - A `url(#...)` with a long run of spaces in a `fill`, `stroke` or `clip-path`
   attribute took time quadratic in its length: 40 KB took 2 s and 1 MB over an hour.
-  It is matched in linear time now (CWE-1333, CWE-400, #661).
+  It is matched in linear time now (CWE-1333, CWE-400, GHSA-xq4g-vhqj-42x5, #661).
+  Thanks to @inanna-malick for the report.
 - A `<clipPath>` or a `stroke-dasharray` with many values that applies to many elements
   was copied for each of them, so a 72 KB file with a clip path of 8000 segments and
   2000 rects took 9 s and 400 MB, and 44 KB with a dasharray of 8000 values on 1000
   rects 13 s and 340 MB. The points of a clipping path and the parsed dasharray are
-  shared now: 0.3 s and 60 MB, and 1 s and 40 MB (CWE-400, CWE-770, #662).
+  shared now: 0.3 s and 60 MB, and 1 s and 40 MB (CWE-400, CWE-770,
+  GHSA-5q9v-vr3r-r4m8, #662). Thanks to @dvmarchuk for the report.
 - An image file that many `<use>` bring in was decoded for every one of them, so a
   347-byte SVG with a 3000 x 3000 px PNG took 7 s and a 900-byte one hours. It is
-  checked once per file now (CWE-400, #662).
+  checked once per file now (CWE-400, GHSA-j8cg-v542-3vhc, #662). Thanks to
+  @adityasunny06help-coder for the report.
 
 ### Fixed
 
 - `svg2rlg()` raised `TypeError` for a nested `<svg>` whose content has no bounds,
   such as only empty groups or groups of hidden elements, and for a group of such
   groups with a clip path in `objectBoundingBox` units. 2.5.0 converted these files
-  (#663, regression of #576 and #582).
+  (#663, regression of #576 and #582). Thanks to @123yoshi for the report (#660).
 
 ### Changed
 
