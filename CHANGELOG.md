@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.6.1 (2026-12-30)
+
+This release closes five more denial-of-service reports and fixes a regression of 2.6.0
+with nested `<svg>` elements.
 
 ### Security
 

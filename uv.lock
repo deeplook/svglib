@@ -744,7 +744,7 @@ wheels = [
 
 [[package]]
 name = "svglib"
-version = "2.6.0"
+version = "2.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "cssselect2" },
